@@ -21,7 +21,7 @@ const svc = createClient(
 );
 
 
-async function retryPendingSubject(row: any) {
+async function retryPendingSubject(row: any, oidcToken: string) {
   try {
     let files: any[] = [];
     try { files = JSON.parse(row.file_urls || '[]'); } catch {}
@@ -29,6 +29,7 @@ async function retryPendingSubject(row: any) {
     const generic = /^待识别\d+$/.test(row.content || '');
     const subject = await recognizeSubject({
       apiKey: OPENAI_API_KEY,
+      oidcToken,
       fallbackUrl: CRON_SECRET ? 'https://www.leleloves.cn/api/homework/subject-relay' : undefined,
       fallbackKey: CRON_SECRET,
       text: generic ? '' : row.content,
@@ -49,11 +50,12 @@ async function retryPendingSubject(row: any) {
   }
 }
 
-async function retryImageTitle(row: any) {
+async function retryImageTitle(row: any, oidcToken: string) {
   try {
     const title = await recognizeImageTitle({
       imageUrl: row.file_url,
       apiKey: OPENAI_API_KEY,
+      oidcToken,
       fallbackUrl: CRON_SECRET ? 'https://www.leleloves.cn/api/homework/subject-relay' : undefined,
       fallbackKey: CRON_SECRET
     });
@@ -69,6 +71,7 @@ async function retryImageTitle(row: any) {
 // ==========================================
 export async function POST(request: Request) {
   try {
+    const oidcToken = request.headers.get('x-vercel-oidc-token') || '';
     const body = await request.json();
     const { filename, file_url, file_urls } = body;
     let content = body.content || '';
@@ -176,9 +179,9 @@ export async function POST(request: Request) {
     }
     if (insertError) throw insertError;
 
-    if (imageTitlePending) waitUntil(retryImageTitle({ id, file_url }));
+    if (imageTitlePending) waitUntil(retryImageTitle({ id, file_url }, oidcToken));
     if (subjectResult.pending) {
-      waitUntil(retryPendingSubject({ id, content, file_url, file_type, file_urls: Array.isArray(file_urls) ? JSON.stringify(file_urls) : file_urls }));
+      waitUntil(retryPendingSubject({ id, content, file_url, file_type, file_urls: Array.isArray(file_urls) ? JSON.stringify(file_urls) : file_urls }, oidcToken));
     }
 
     return NextResponse.json({ 
@@ -199,6 +202,7 @@ export async function POST(request: Request) {
 // ==========================================
 export async function GET(request: Request) {
   try {
+    const oidcToken = request.headers.get('x-vercel-oidc-token') || '';
     try { await ensureTodayRecurringHomework(svc); } catch (e) { console.error('生成固定作业失败:', e); }
     const { data, error } = await svc
       .from('homework')
@@ -208,10 +212,10 @@ export async function GET(request: Request) {
       
     if (error) throw error;
     const titleRows = (data || []).filter(row => row.content === IMAGE_TITLE_PENDING && row.file_type === 'image' && row.file_url);
-    if (titleRows.length) waitUntil(Promise.all(titleRows.slice(0, 3).map(retryImageTitle)));
+    if (titleRows.length) waitUntil(Promise.all(titleRows.slice(0, 3).map(row => retryImageTitle(row, oidcToken))));
     const pendingRows = (data || []).filter(row => row.subject === '待识别');
     if (pendingRows.length) waitUntil((async () => {
-      for (const row of pendingRows.slice(0, 3)) await retryPendingSubject(row);
+      for (const row of pendingRows.slice(0, 3)) await retryPendingSubject(row, oidcToken);
     })());
     return NextResponse.json({ success: true, data });
   } catch (err: any) {

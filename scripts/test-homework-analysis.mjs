@@ -5,7 +5,7 @@ const originalFetch = globalThis.fetch
 const photo = await sharp({ create: { width: 120, height: 80, channels: 3, background: 'white' } }).jpeg().toBuffer()
 const report = { summary: '已完成。', errors: [], uncertain: [] }
 const reply = data => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }] })
-async function scenario(responses, downloadFails = false) {
+async function scenario(responses, { downloadFails = false, vertex = false } = {}) {
   const uploaded = [], removed = [], calls = []
   const bucket = {
     async upload(name, buffer) { uploaded.push({ name, meta: await sharp(buffer).metadata() }); return {} },
@@ -14,12 +14,24 @@ async function scenario(responses, downloadFails = false) {
   }
   globalThis.fetch = async (url, options) => {
     if (!options?.method) return new Response(photo, { status: downloadFails ? 500 : 200 })
-    assert.equal(url, 'https://api.openai.com/v1/chat/completions')
+    if (vertex) {
+      if (url === 'https://sts.googleapis.com/v1/token') {
+        assert.equal(JSON.parse(options.body).subjectToken, 'analysis-request-oidc')
+        return Response.json({ access_token: 'test-sts-access-token' })
+      }
+      if (url.startsWith('https://iamcredentials.googleapis.com/')) {
+        return Response.json({ accessToken: 'test-vertex-access-token', expireTime: new Date(Date.now() + 600000).toISOString() })
+      }
+      assert.equal(url, 'https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions')
+      assert.equal(options.headers.Authorization, 'Bearer test-vertex-access-token')
+    } else {
+      assert.equal(url, 'https://api.openai.com/v1/chat/completions')
+    }
     calls.push(JSON.parse(options.body))
     return Response.json(responses.shift())
   }
   let result, error
-  try { result = await runAnalysis('数学', '["https://example.test/original.jpg"]', { storage: { from: () => bucket } }, 'test') }
+  try { result = await runAnalysis('数学', '["https://example.test/original.jpg"]', { storage: { from: () => bucket } }, 'test', vertex ? 'analysis-request-oidc' : undefined) }
   catch (e) { error = e }
   finally { globalThis.fetch = originalFetch }
   return { result, error, uploaded, removed, calls }
@@ -40,8 +52,41 @@ const incomplete = { choices: [{ finish_reason: 'length', message: { content: '{
 const truncated = await scenario([incomplete, incomplete, incomplete, incomplete])
 assert.ok(truncated.error)
 assert.deepEqual(truncated.removed, truncated.uploaded.map(x => x.name))
-const unavailable = await scenario([], true)
+const unavailable = await scenario([], { downloadFails: true })
 assert.ok(unavailable.error)
 assert.equal(unavailable.calls.length, 0)
 assert.equal(unavailable.uploaded.length, 0)
+
+const vertexEnv = {
+  HOMEWORK_VERTEX_PROJECT_ID: 'test-project',
+  HOMEWORK_VERTEX_PROJECT_NUMBER: '123456789012',
+  HOMEWORK_VERTEX_POOL: 'test-pool',
+  HOMEWORK_VERTEX_PROVIDER: 'test-provider',
+  HOMEWORK_VERTEX_SA_EMAIL: 'model@test-project.iam.gserviceaccount.com'
+}
+const previousEnv = Object.fromEntries(Object.keys(vertexEnv).map(key => [key, process.env[key]]))
+try {
+  Object.assign(process.env, vertexEnv)
+  const inline = await scenario([candidate, reply(report), reply(report), reply(report)], { vertex: true })
+  assert.ifError(inline.error)
+  assert.match(inline.result, /未发现可确认/)
+  assert.equal(inline.calls.length, 4)
+  assert.equal(inline.uploaded.length, 0)
+  assert.equal(inline.removed.length, 0)
+  for (const call of inline.calls) {
+    assert.equal(call.model, 'google/gemini-4-hydrogen')
+    assert.equal(call.response_format.type, 'json_object')
+    const { url } = call.messages[0].content[1].image_url
+    assert.match(url, /^data:image\/jpeg;base64,/)
+    const image = await sharp(Buffer.from(url.split(',')[1], 'base64')).metadata()
+    assert.equal(image.format, 'jpeg')
+    assert.equal(image.width, 80)
+    assert.ok(image.height < 120)
+  }
+} finally {
+  for (const [key, value] of Object.entries(previousEnv)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+}
 console.log('AI workflow tests passed')
