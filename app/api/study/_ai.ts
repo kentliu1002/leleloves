@@ -4,10 +4,11 @@ interface CallAIOptions {
   messages: any[]
   oidcToken?: string
   structured?: boolean
+  photo?: boolean
   temperature?: number
 }
 
-export async function callStudyAI({ messages, oidcToken, structured = false, temperature = 0.3 }: CallAIOptions): Promise<string> {
+export async function callStudyAI({ messages, oidcToken, structured = false, photo = false, temperature = 0.3 }: CallAIOptions): Promise<string> {
   const apiKey = process.env.OPENAI_API_KEY || ''
   const ai = createHomeworkAI({ apiKey, oidcToken })
   if (!ai.isVertex) {
@@ -29,7 +30,9 @@ export async function callStudyAI({ messages, oidcToken, structured = false, tem
   const body = JSON.stringify({ model, messages, ...options })
   // The mini program allows 25s for questions and 45s for organization.
   const deadline = Date.now() + (ai.isVertex ? (structured ? 38000 : 21000) : 50000)
-  const attemptTime = ai.isVertex ? (structured ? 17000 : 13000) : 50000
+  // Dense photos can finish successfully after the standard 17s attempt.
+  const vertexAttemptTime = !structured ? 13000 : photo ? 28000 : 17000
+  const attemptTime = ai.isVertex ? vertexAttemptTime : 50000
   const token = await ai.getToken()
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   const timeoutMessage = '学习 AI 响应超时，请稍后重试'

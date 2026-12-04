@@ -87,6 +87,7 @@ export async function POST(request: Request) {
       messages: [{ role: 'user', content: userContent }],
       oidcToken: request.headers.get('x-vercel-oidc-token') ?? undefined,
       structured: true,
+      photo: Boolean(imageBase64),
       temperature: 0.2
     })
 

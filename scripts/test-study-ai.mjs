@@ -52,10 +52,25 @@ assert.equal(vertex[0].payload.response_format, undefined)
 assert.deepEqual(vertex[1].payload.messages, imageMessages)
 assert.deepEqual(vertex[1].payload.response_format, { type: 'json_object' })
 
+const timeout = AbortSignal.timeout
+const attemptBudgets = []
+try {
+  AbortSignal.timeout = millis => {
+    attemptBudgets.push(millis)
+    return timeout(millis)
+  }
+  await callStudyAI({ messages: textMessages, oidcToken: 'test-oidc', structured: true })
+  await callStudyAI({ messages: imageMessages, oidcToken: 'test-oidc', structured: true, photo: true })
+  assert.deepEqual(attemptBudgets, [17000, 28000])
+  assert.deepEqual(requests.at(-1).payload, vertex[1].payload)
+} finally {
+  AbortSignal.timeout = timeout
+}
+
 for (const failure of [429, 'timeout']) {
   const count = requests.length
   transient.push(failure)
-  assert.equal(await callStudyAI({ messages: imageMessages, oidcToken: 'test-oidc', structured: true }), '模型结果')
+  assert.equal(await callStudyAI({ messages: imageMessages, oidcToken: 'test-oidc', structured: true, photo: true }), '模型结果')
   assert.equal(requests.length, count + 2)
 }
 const unauthorizedCount = requests.length
