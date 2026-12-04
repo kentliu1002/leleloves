@@ -12,6 +12,7 @@ Object.assign(process.env, {
 })
 
 const requests = []
+const transient = []
 globalThis.fetch = async (url, options) => {
   const payload = JSON.parse(options.body)
   requests.push({ url, payload, authorization: options.headers.Authorization })
@@ -23,6 +24,9 @@ globalThis.fetch = async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer test-sts')
     return Response.json({ accessToken: 'test-vertex', expireTime: new Date(Date.now() + 600_000).toISOString() })
   }
+  const failure = transient.shift()
+  if (failure === 'timeout') throw new DOMException('Timed out', 'TimeoutError')
+  if (failure) return new Response(null, { status: failure })
   return Response.json({ choices: [{ message: { content: ' 模型结果 ' } }] })
 }
 
@@ -48,9 +52,21 @@ assert.equal(vertex[0].payload.response_format, undefined)
 assert.deepEqual(vertex[1].payload.messages, imageMessages)
 assert.deepEqual(vertex[1].payload.response_format, { type: 'json_object' })
 
+for (const failure of [429, 'timeout']) {
+  const count = requests.length
+  transient.push(failure)
+  assert.equal(await callStudyAI({ messages: imageMessages, oidcToken: 'test-oidc', structured: true }), '模型结果')
+  assert.equal(requests.length, count + 2)
+}
+const unauthorizedCount = requests.length
+transient.push(401)
+await assert.rejects(callStudyAI({ messages: textMessages, oidcToken: 'test-oidc' }), /HTTP 401/)
+assert.equal(requests.length, unauthorizedCount + 1)
+
 delete process.env.HOMEWORK_VERTEX_PROJECT_ID
+const missingConfigCount = requests.length
 await assert.rejects(callStudyAI({ messages: textMessages }), /Vertex/)
-assert.equal(requests.length, 4)
+assert.equal(requests.length, missingConfigCount)
 
 Object.assign(process.env, {
   VERCEL_ENV: 'development',
