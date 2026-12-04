@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: `${contextBlock}学生提问：${question}` }
       ],
-      vision: false,
+      oidcToken: request.headers.get('x-vercel-oidc-token') ?? undefined,
       temperature: 0.35
     })
 

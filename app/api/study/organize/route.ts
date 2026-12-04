@@ -67,7 +67,7 @@ export async function POST(request: Request) {
 
 严格要求：
 1. 只输出纯 JSON，不要任何前言、解释或 Markdown 代码块。
-2. 自动判断所属初中科目（subject 必须从以下 9 个之一选择：化学、物理、数学、英语、语文、生物、历史、地理、道法），并给出简洁的章节/专题名 sectionTitle。
+2. 按知识内容判断所属初中科目（subject 必须从以下 9 个之一选择：化学、物理、数学、英语、语文、生物、历史、地理、道法），并给出简洁的章节/专题名 sectionTitle。英文写成的数学题或公式仍归数学；以词汇、语法、翻译或英语阅读为学习目标时才归英语。
 3. 最多拆出 25 条最核心、可独立记忆的知识点 items。
 4. 化学角标与符号请使用 Unicode（如 H₂O、CO₂、Cu²⁺、Fe³⁺、↑、↓、△）。
 5. 如果是化学方程式，type 设为 "equation"，dictation 设为 true，必须提供 equation: { left, condition, right }；其他知识点 type 设为 "card"。
@@ -85,7 +85,8 @@ export async function POST(request: Request) {
 
     const raw = await callStudyAI({
       messages: [{ role: 'user', content: userContent }],
-      vision: Boolean(imageBase64),
+      oidcToken: request.headers.get('x-vercel-oidc-token') ?? undefined,
+      structured: true,
       temperature: 0.2
     })
 
