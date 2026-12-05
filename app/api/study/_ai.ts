@@ -28,10 +28,10 @@ export async function callStudyAI({ messages, oidcToken, structured = false, pho
     }
     : { temperature }
   const body = JSON.stringify({ model, messages, ...options })
-  // The mini program allows 25s for questions and 45s for organization.
-  const deadline = Date.now() + (ai.isVertex ? (structured ? 38000 : 21000) : 50000)
-  // Dense photos can finish successfully after the standard 17s attempt.
-  const vertexAttemptTime = !structured ? 13000 : photo ? 28000 : 17000
+  // The mini program allows 25s for text questions and 45s for photos/PDFs/organization.
+  const deadline = Date.now() + (ai.isVertex ? (structured || photo ? 38000 : 21000) : 50000)
+  // Dense photos/PDFs can finish successfully after the standard 17s attempt.
+  const vertexAttemptTime = photo ? 28000 : !structured ? 13000 : 17000
   const attemptTime = ai.isVertex ? vertexAttemptTime : 50000
   const token = await ai.getToken()
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
