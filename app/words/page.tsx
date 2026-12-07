@@ -16,6 +16,10 @@ function audioUrl(word: string) {
   return `https://dict.youdao.com/dictvoice?type=0&audio=${encodeURIComponent(word)}`
 }
 
+function normalizeAnswer(answer: string) {
+  return answer.normalize('NFKC').replace(/[‘’ʼ]/g, "'").trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
 export default function WordsPage() {
   const [phase, setPhase] = useState<Phase>('loading')
   const [newWords, setNewWords] = useState<Word[]>([])
@@ -27,7 +31,8 @@ export default function WordsPage() {
   const [studyIdx, setStudyIdx] = useState(0)  // newStudy 阶段的卡片位置
   const [input, setInput] = useState('')
   const [wrong, setWrong] = useState(false)
-  const [attemptNo, setAttemptNo] = useState(1)
+  const [attemptNumbers, setAttemptNumbers] = useState<Record<number, number>>({})
+  const [quizPaused, setQuizPaused] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   // 例句缓存: { [wordId]: { en, zh } | 'loading' | 'error' }
@@ -48,6 +53,7 @@ export default function WordsPage() {
     setNewWords(d.newWords || [])
     setReviewWords(d.reviewWords || [])
     setIdx(0); setStudyIdx(0)
+    setAttemptNumbers({})
     if (typeof d.extraGroupsToday === 'number') setExtraGroupsToday(d.extraGroupsToday)
     if (d.completedToday) { setPhase('done'); return }
     if (!d.reviewPassed && (d.reviewWords || []).length > 0) setPhase('reviewQuiz')
@@ -61,6 +67,7 @@ export default function WordsPage() {
 
   const currentList = phase === 'reviewQuiz' ? reviewWords : phase === 'newQuiz' ? newWords : []
   const currentWord = currentList[idx]
+  const attemptNo = attemptNumbers[currentWord?.id] || 1
 
   // newStudy 阶段：预拉当前 + 下一个词的例句
   useEffect(() => {
@@ -121,17 +128,13 @@ export default function WordsPage() {
   }
 
   const onSubmit = async () => {
-    if (!currentWord || submitting) return
+    if (!currentWord || submitting || wrong || !input.trim()) return
     setSubmitting(true)
     try {
-      const target = currentWord.word.toLowerCase().trim()
-      const got = input.toLowerCase().trim()
-      const correct = got === target
+      const correct = normalizeAnswer(input) === normalizeAnswer(currentWord.word)
       await submitAttempt(correct)
       if (correct) {
-        setInput('')
-        setWrong(false)
-        setAttemptNo(1)
+        resetAnswer()
         if (idx + 1 < currentList.length) {
           setIdx(idx + 1)
         } else if (phase === 'reviewQuiz') {
@@ -142,6 +145,7 @@ export default function WordsPage() {
           else await finishGroup()
         }
       } else {
+        setAttemptNumbers(previous => ({ ...previous, [currentWord.id]: attemptNo + 1 }))
         setWrong(true)
       }
     } catch (e: any) {
@@ -151,20 +155,32 @@ export default function WordsPage() {
     }
   }
 
-  const onRetry = () => {
+  const resetAnswer = () => {
     setInput('')
     setWrong(false)
-    setAttemptNo(attemptNo + 1)
+  }
+
+  const onSkip = () => {
+    resetAnswer()
+    if (idx + 1 === currentList.length) {
+      setQuizPaused(true)
+      return
+    }
+    // 保留已答对的题，将这一题移到本轮末尾。
+    const setCurrentList = phase === 'reviewQuiz' ? setReviewWords : setNewWords
+    setCurrentList(words => [...words.slice(0, idx), ...words.slice(idx + 1), words[idx]])
   }
 
   const onShowHint = () => {
     // 回到提示卡片：复用 newStudy 单卡视图临时展示当前 quiz 词
-    setWrong(false)
     setHintingWord(currentWord)
   }
 
   const [hintingWord, setHintingWord] = useState<Word | null>(null)
-  const closeHint = () => setHintingWord(null)
+  const closeHint = () => {
+    setHintingWord(null)
+    resetAnswer()
+  }
 
   // 一组结束：硬性组和额外组完成后各计 1 分
   const finishGroup = async () => {
@@ -194,7 +210,7 @@ export default function WordsPage() {
       setNewWords(d.newWords || [])
       if (typeof d.maxPerDay === 'number') setMaxPerDay(d.maxPerDay)
       setExamples({})
-      setIdx(0); setStudyIdx(0); setInput(''); setWrong(false); setAttemptNo(1)
+      setIdx(0); setStudyIdx(0); resetAnswer(); setAttemptNumbers({})
       setIsExtra(true)
       if ((d.newWords || []).length > 0) setPhase('newStudy')
       else if ((d.reviewWords || []).length > 0) setPhase('reviewQuiz')
@@ -209,8 +225,7 @@ export default function WordsPage() {
     } else {
       setPhase('newQuiz')
       setIdx(0)
-      setInput('')
-      setAttemptNo(1)
+      resetAnswer()
     }
   }
 
@@ -265,7 +280,14 @@ export default function WordsPage() {
         </div>
       )}
 
-      {(phase === 'reviewQuiz' || phase === 'newQuiz') && currentWord && !hintingWord && (
+      {quizPaused && (
+        <div className="center notice-card">
+          <div className="notice-title">还有 1 个单词待补答</div>
+          <button className="primary-btn" onClick={() => setQuizPaused(false)}>继续补答</button>
+        </div>
+      )}
+
+      {currentWord && !hintingWord && !quizPaused && (
         <div className="quiz-card">
           <div className="quiz-phase-label">
             {(isExtra ? '🎁 额外组 · ' : '') + (phase === 'reviewQuiz' ? (isExtra ? '🔁 复习阶段' : '🔎 学过单词抽查 · 全部答对后解锁新词') : '✨ 新词测试')}
@@ -273,7 +295,7 @@ export default function WordsPage() {
           </div>
           <div className="quiz-meaning">{currentWord.meaning_zh}</div>
           <div className="quiz-letters">
-            {currentWord.word.split('').map((ch, i) => (
+            {currentWord.word.split('').map((_, i) => (
               <span key={i} className="letter-slot">
                 {input[i] ? input[i] : '_'}
               </span>
@@ -284,16 +306,15 @@ export default function WordsPage() {
             type="text"
             value={input}
             onChange={e => setInput(e.target.value)}
-            maxLength={currentWord.word.length}
             autoCapitalize="off"
             autoCorrect="off"
             autoComplete="off"
-            placeholder={`输入 ${currentWord.word.length} 个字母`}
+            placeholder="输入英文答案"
             disabled={wrong || submitting}
             onKeyDown={(e) => { if (e.key === 'Enter' && !wrong) onSubmit() }}
           />
           {!wrong && (
-            <button className="primary-btn" onClick={onSubmit} disabled={submitting || input.length === 0}>
+            <button className="primary-btn" onClick={onSubmit} disabled={submitting || !input.trim()}>
               ✅ 提交答案
             </button>
           )}
@@ -301,8 +322,9 @@ export default function WordsPage() {
             <div className="wrong-actions">
               <div className="wrong-msg">❌ 答错了</div>
               <div className="wrong-btn-row">
-                <button className="retry-btn" onClick={onRetry}>✏️ 重新填写</button>
+                <button className="retry-btn" onClick={resetAnswer}>✏️ 重新填写</button>
                 <button className="hint-btn" onClick={onShowHint}>💡 查看提示</button>
+                <button className="skip-btn" onClick={onSkip}>跳过</button>
               </div>
             </div>
           )}
@@ -451,8 +473,8 @@ export default function WordsPage() {
           color: #fca5a5;
         }
         .wrong-btn-row { display: flex; gap: 10px; }
-        .retry-btn, .hint-btn {
-          flex: 1; padding: 12px 0; border-radius: 10px;
+        .retry-btn, .hint-btn, .skip-btn {
+          flex: 1; min-height: 44px; padding: 12px 0; border-radius: 10px;
           font-size: 14px; font-weight: bold; border: none;
         }
         .retry-btn {
@@ -462,6 +484,10 @@ export default function WordsPage() {
         .hint-btn {
           background: rgba(252,211,77,.15); color: #fcd34d;
           border: 1px solid rgba(252,211,77,.25);
+        }
+        .skip-btn {
+          background: rgba(116,185,255,.15); color: #a8d5ff;
+          border: 1px solid rgba(116,185,255,.3);
         }
 
         .big-word {
