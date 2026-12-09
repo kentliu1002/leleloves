@@ -1,6 +1,6 @@
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
 import curriculum from '../../../../lib/semester-vocab.json'
-import { getSemesterGroup } from '../../../../lib/semester-vocab.mjs'
+import { DAILY_NEW_WORD_LIMIT, DAILY_REVIEW_WORD_LIMIT, getSemesterGroup } from '../../../../lib/semester-vocab.mjs'
 import { dailyVocabProgress } from '../../../../lib/daily-vocab.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -38,7 +38,9 @@ export async function GET() {
 
     // 未完成的旧规则或含其他课本词汇的任务重新安排；已完成的任务保留。
     if (!daily || (!daily.completed_at && (
-      outsideSemester || (daily.new_word_ids || []).length > 5 || (daily.review_word_ids || []).length > 5
+      outsideSemester ||
+      (daily.new_word_ids || []).length > DAILY_NEW_WORD_LIMIT ||
+      (daily.review_word_ids || []).length > DAILY_REVIEW_WORD_LIMIT
     ))) {
       const { newWords, reviewWords } = await getSemesterGroup(supabase, today, true)
       daily = {
