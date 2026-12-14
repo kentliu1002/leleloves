@@ -1,5 +1,6 @@
 'use client'
 import { useRef, useState } from 'react'
+import { uploadProofPhoto } from '../lib/homework-proof.mjs'
 
 // 客户端压缩：限长边 2048px、JPEG quality 0.88，原图>1MB 才压缩
 // 较高分辨率有利于 AI 识别手写字
@@ -41,6 +42,7 @@ export default function CheckInButton({ id, isCompleted, submitType = 'photo' }:
   const [photos, setPhotos] = useState<File[]>([])
   const [previews, setPreviews] = useState<string[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+  const uploadedPhotos = useRef(new Map<File, string>())
 
   // ── 录音模式 ──
   const [recording, setRecording] = useState(false)
@@ -129,31 +131,21 @@ export default function CheckInButton({ id, isCompleted, submitType = 'photo' }:
   const handleSubmit = async () => {
     if (photos.length === 0) return
     setLoading(true)
-    const formData = new FormData()
-    formData.append('id', id)
-    photos.forEach(f => formData.append('file', f))
     try {
-      // 1. 浏览器直接传图到 Supabase Storage（绕开 Vercel 4.5MB 请求体限制）
+      // 逐张上传。重试时复用本次打卡已上传的照片。
       const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!
       const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
       const proofUrls: string[] = []
       for (const original of photos) {
-        // 客户端先压缩，加快上传和 AI 拉取速度
-        const photo = await compressImage(original)
-        const ext = (photo.name.split('.').pop() || 'jpg').toLowerCase()
-        const fileName = `proof-${Date.now()}-${Math.random().toString(36).substring(2)}.${ext}`
-        const up = await fetch(`${SUPABASE_URL}/storage/v1/object/attachments/${fileName}`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${SUPABASE_ANON}`,
-            apikey: SUPABASE_ANON,
-            'Content-Type': photo.type || 'image/jpeg',
-            'x-upsert': 'true'
-          },
-          body: photo
-        })
-        if (!up.ok) throw new Error(`图片上传失败 (${up.status})`)
-        proofUrls.push(`${SUPABASE_URL}/storage/v1/object/public/attachments/${fileName}`)
+        let url = uploadedPhotos.current.get(original)
+        if (!url) {
+          const photo = await compressImage(original).catch(() => { throw new Error('无法读取这张照片，请重新拍摄') })
+          const ext = photo.name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase() || 'jpg'
+          const fileName = `proof-${Date.now()}-${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}.${ext}`
+          url = await uploadProofPhoto(photo, fileName, SUPABASE_URL, SUPABASE_ANON)
+          uploadedPhotos.current.set(original, url)
+        }
+        proofUrls.push(url)
       }
 
       // 2. 调 API 只传 URL 数组（payload < 1KB，安全）
@@ -161,7 +153,7 @@ export default function CheckInButton({ id, isCompleted, submitType = 'photo' }:
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, proof_urls: proofUrls })
-      })
+      }).catch(() => { throw new Error('照片已上传，保存打卡时连接中断，请再点一次「完成打卡」') })
       const json = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }))
       if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`)
 
