@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { vocabularyStreak } from '../../../../lib/daily-vocab.mjs'
+import { dailyQuizAttempts, firstAnswers, readVocabRows } from '../../../../lib/semester-vocab.mjs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -10,92 +11,78 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
-function bjToday(): string {
-  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
-}
-
 export async function GET() {
   try {
-    // 拉取全部 attempts（数据量不大，无需分页）
-    const { data: attempts } = await supabase
-      .from('vocab_attempts').select('*').order('created_at', { ascending: false })
-    const all = attempts || []
-
-    // 已掌握：去重 word_id where correct=true
-    const masteredSet = new Set(
-      all.filter(a => a.correct).map(a => a.word_id)
-    )
-    const masteredCount = masteredSet.size
-
-    // 一次性答对率：按 (date, word_id) 取 attempt_no=1 那一条
-    const firstAttempts = all.filter(a => a.attempt_no === 1)
-    const reviewFirst = firstAttempts.filter(a => a.kind === 'review')
-    const newFirst = firstAttempts.filter(a => a.kind === 'new')
-    const reviewFirstAcc = reviewFirst.length > 0
-      ? Math.round(reviewFirst.filter(a => a.correct).length / reviewFirst.length * 100)
-      : 0
-    const newFirstAcc = newFirst.length > 0
-      ? Math.round(newFirst.filter(a => a.correct).length / newFirst.length * 100)
-      : 0
-
-    // 最近 14 天每日完成情况
-    const { data: dailies, error: dailyError } = await supabase
-      .from('vocab_daily').select('*').order('date', { ascending: false }).limit(14)
-    if (dailyError) throw dailyError
-    const dailyRows = dailies || []
-    const wordIds = Array.from(new Set(dailyRows.flatMap(d => [
-      ...(d.new_word_ids || []),
-      ...(d.review_word_ids || [])
-    ])))
-    const { data: words } = await supabase
-      .from('vocabulary')
-      .select('id,word,meaning_zh,topic')
-      .in('id', wordIds.length > 0 ? wordIds : [-1])
-    const wordMap = new Map((words || []).map(w => [w.id, w]))
-
-    const recentDays = (dailies || []).map(d => ({
-      date: d.date,
-      completed: !!d.completed_at,
-      newCount: (d.new_word_ids || []).length,
-      reviewCount: (d.review_word_ids || []).length,
-      newWords: (d.new_word_ids || []).map((id: number) => wordMap.get(id)).filter(Boolean),
-      reviewWords: (d.review_word_ids || []).map((id: number) => wordMap.get(id)).filter(Boolean)
-    }))
-
-    // 今日状态
-    const today = bjToday()
-    const completedDates: string[] = []
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await supabase.from('vocab_daily')
-        .select('date').not('completed_at', 'is', null).lte('date', today)
-        .order('date', { ascending: false }).range(offset, offset + 999)
-      if (error) throw error
-      completedDates.push(...(data || []).map(row => row.date))
-      if ((data || []).length < 1000) break
-    }
-    const { data: workdayRows, error: workdayError } = await supabase.from('workday_overrides').select('date')
-    if (workdayError) throw workdayError
-    const workdays = (workdayRows || []).map(row => row.date)
+    const now = Date.now() + 8 * 3600_000
+    const dayAgo = (n: number) => new Date(now - n * 86400_000).toISOString().slice(0, 10)
+    const today = dayAgo(0)
+    const [all, sessions, overrides] = await Promise.all([
+      readVocabRows(supabase, 'vocab_attempts', 'id,date,word_id,kind,created_at,correct,review_action'),
+      readVocabRows(supabase, 'vocab_daily', 'date,new_word_ids,review_word_ids,completed_at'),
+      supabase.from('workday_overrides').select('date')
+    ])
+    if (overrides.error) throw overrides.error
+    const workdays = (overrides.data || []).map(row => row.date)
+    const completedDates = sessions.filter(d => d.completed_at && d.date <= today).map(d => d.date)
     const streaks: Record<string, number> = {}
     for (let i = 0; i < 7; i++) {
-      const day = new Date(`${today}T00:00:00Z`)
-      day.setUTCDate(day.getUTCDate() - i)
-      const date = day.toISOString().slice(0, 10)
-      streaks[date] = vocabularyStreak(completedDates, date, i === 0, workdays)
+      streaks[dayAgo(i)] = vocabularyStreak(completedDates, dayAgo(i), i === 0, workdays)
     }
-    const todayRow = (dailies || []).find(d => d.date === today)
-    const todayStatus = todayRow ? {
-      newCount: (todayRow.new_word_ids || []).length,
-      reviewCount: (todayRow.review_word_ids || []).length,
-      completed: !!todayRow.completed_at,
-      newWords: (todayRow.new_word_ids || []).map((id: number) => wordMap.get(id)).filter(Boolean),
-      reviewWords: (todayRow.review_word_ids || []).map((id: number) => wordMap.get(id)).filter(Boolean)
-    } : { newCount: 0, reviewCount: 0, completed: false }
+
+    const masteredCount = new Set(all.filter(a => a.correct).map(a => a.word_id)).size
+    const byDay = new Map<string, typeof all>()
+    for (const a of all) {
+      if (!byDay.has(a.date)) byDay.set(a.date, [])
+      byDay.get(a.date)!.push(a)
+    }
+    // 同日刷新可能重置 attempt_no。与抽题一致，按时间取必做题的首次作答。
+    const history = sessions.filter(d => d.date <= today).map(d => {
+      const attempts = byDay.get(d.date) || []
+      const reviews = dailyQuizAttempts(d, attempts, 'review')
+      const first = firstAnswers(reviews)
+      const newFirst = firstAnswers(dailyQuizAttempts(d, attempts, 'new'))
+      return { d, reviews, first, newFirst }
+    })
+    const reviewFirst = history.flatMap(day => day.first)
+    const newFirst = history.flatMap(day => day.newFirst)
+    const accuracy = (rows: typeof all) => rows.length
+      ? Math.round(rows.filter(a => a.correct).length / rows.length * 100) : 0
+
+    const recent = history.filter(({ d }) => d.date >= dayAgo(13)).reverse()
+    const wordIds = Array.from(new Set(recent.flatMap(({ d }) => [
+      ...(d.new_word_ids || []), ...(d.review_word_ids || [])
+    ])))
+    const { data: words, error } = await supabase.from('vocabulary')
+      .select('id,word,meaning_zh,topic').in('id', wordIds.length ? wordIds : [-1])
+    if (error) throw error
+    const wordMap = new Map((words || []).map(w => [w.id, w]))
+    const recentDays = recent.map(({ d, reviews, first }) => {
+      const tracked = reviews.length > 0 && reviews.every(a => a.review_action != null)
+      return {
+        date: d.date,
+        completed: !!d.completed_at,
+        newCount: (d.new_word_ids || []).length,
+        reviewCount: (d.review_word_ids || []).length,
+        newWords: (d.new_word_ids || []).map((id: number) => wordMap.get(id)).filter(Boolean),
+        reviewWords: (d.review_word_ids || []).map((id: number) => wordMap.get(id)).filter(Boolean),
+        reviewStats: {
+          attempted: first.length,
+          firstCorrect: first.filter(a => a.correct).length,
+          passed: new Set(reviews.filter(a => a.correct).map(a => a.word_id)).size,
+          hints: tracked ? reviews.filter(a => a.review_action === 'hint').length : null,
+          skips: tracked ? reviews.filter(a => a.review_action === 'skip').length : null,
+          missedWords: first.filter(a => !a.correct).map(a => wordMap.get(a.word_id)?.word).filter(Boolean)
+        }
+      }
+    })
+    const todayStatus = recentDays.find(d => d.date === today)
+      || { newCount: 0, reviewCount: 0, completed: false }
 
     return NextResponse.json({
+      today,
       masteredCount,
-      reviewFirstAcc,
-      newFirstAcc,
+      reviewFirstAcc: accuracy(reviewFirst),
+      newFirstAcc: accuracy(newFirst),
       reviewFirstTotal: reviewFirst.length,
       newFirstTotal: newFirst.length,
       recentDays,

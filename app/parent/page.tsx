@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { useState, useEffect } from 'react';
 import { deleteHomework } from '../../lib/actions';
+import ReviewStats from './ReviewStats';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -13,7 +14,7 @@ const SUBJECT_COLORS: Record<string,string> = {
   '历史':'bg-purple-500','地理':'bg-teal-500','政治':'bg-indigo-500','其它':'bg-slate-500',
 };
 
-type Tab = 'assign' | 'history' | 'points' | 'holidays';
+type Tab = 'assign' | 'history' | 'review' | 'points' | 'holidays';
 interface WorkdayOverride { id: string; date: string; note: string | null; source?: 'manual' | 'government' }
 
 interface Holiday { id: string; name: string; start_date: string; end_date: string; source?: 'manual' | 'government' }
@@ -214,6 +215,7 @@ export default function ParentPage() {
   const TABS: {key:Tab; label:string; icon:string}[] = [
     {key:'assign',  label:'布置作业',  icon:'📝'},
     {key:'history', label:'历史管理',  icon:'👀'},
+    {key:'review',  label:'单词抽查',  icon:'📚'},
     {key:'points',  label:'加减积分',  icon:'⭐'},
     {key:'holidays',label:'假期设置',  icon:'🏖️'},
   ];
@@ -346,6 +348,8 @@ export default function ParentPage() {
             </div>
           </div>
         )}
+
+        {activeTab==='review' && <ReviewStats />}
 
         {/* ── Tab 3：加减积分 ── */}
         {activeTab==='points' && (

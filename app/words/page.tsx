@@ -34,6 +34,8 @@ export default function WordsPage() {
   const [attemptNumbers, setAttemptNumbers] = useState<Record<number, number>>({})
   const [quizPaused, setQuizPaused] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const reviewToken = useRef<string | null>(null)
+  const [actionSyncFailed, setActionSyncFailed] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   // 例句缓存: { [wordId]: { en, zh } | 'loading' | 'error' }
   const [examples, setExamples] = useState<Record<number, { en: string, zh: string } | 'loading' | 'error'>>({})
@@ -117,6 +119,7 @@ export default function WordsPage() {
       body: JSON.stringify({
         wordId: currentWord.id,
         kind: phase === 'reviewQuiz' ? 'review' : 'new',
+        trackReview: phase === 'reviewQuiz' && !isExtra,
         correct,
         attempt_no: attemptNo
       })
@@ -125,6 +128,26 @@ export default function WordsPage() {
       const data = await response.json()
       throw new Error(data.error || '答题记录保存失败，请重试')
     }
+    reviewToken.current = (await response.json()).token || null
+  }
+
+  // 提示和换题立即响应。一次性标识让网络中断后的重试不会重复计数。
+  const recordAction = async (action: 'hint' | 'skip') => {
+    const token = reviewToken.current
+    if (!token) return
+    reviewToken.current = null
+    for (let i = 0; i < 2; i++) {
+      try {
+        const response = await fetch('/api/vocab/attempt', {
+          method: 'PATCH', keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, action })
+        })
+        if (response.ok) return
+        if (response.status < 500) break
+      } catch {}
+    }
+    setActionSyncFailed(true)
   }
 
   const onSubmit = async () => {
@@ -161,6 +184,7 @@ export default function WordsPage() {
   }
 
   const onSkip = () => {
+    void recordAction('skip')
     resetAnswer()
     if (idx + 1 === currentList.length) {
       setQuizPaused(true)
@@ -172,6 +196,7 @@ export default function WordsPage() {
   }
 
   const onShowHint = () => {
+    void recordAction('hint')
     // 回到提示卡片：复用 newStudy 单卡视图临时展示当前 quiz 词
     setHintingWord(currentWord)
   }
@@ -234,9 +259,10 @@ export default function WordsPage() {
       <audio ref={audioRef} />
       <div className="top-bar">
         <Link href="/" className="back-btn">← 返回</Link>
-        <div className="title">📚 英语单词附加任务</div>
+        <div className="title">📚 天天背单词</div>
       </div>
 
+      {actionSyncFailed && <p className="notice-text" role="status">部分提示或跳过记录未同步，可继续答题。</p>}
       {phase === 'loading' && <div className="center">加载中…</div>}
       {phase === 'error' && (
         <div className="center notice-card">

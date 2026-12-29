@@ -15,15 +15,17 @@ const rows = { vocab_daily: [], vocab_attempts: [], vocabulary: [...reviews, ...
 let groupSelections = 0
 const db = {
   from(table) {
-    let filters = [], operation = 'select', payload
+    let filters = [], operation = 'select', payload, start = 0, end
     const result = () => {
       const matches = row => filters.every(test => test(row))
       if (operation === 'insert') rows[table].push({ id: rows[table].length + 1, ...payload })
       if (operation === 'update') rows[table].filter(matches).forEach(row => Object.assign(row, payload))
-      return { data: rows[table].filter(matches), error: null }
+      return { data: rows[table].filter(matches).slice(start, end), error: null }
     }
     const query = {
       select() { return query },
+      order() { return query },
+      range(from, to) { start = from; end = to + 1; return query },
       eq(key, value) { filters.push(row => row[key] === value); return query },
       in(key, values) { filters.push(row => values.includes(row[key])); return query },
       limit() { return query },
@@ -129,3 +131,60 @@ rows.vocab_attempts.push({ date, word_id: 10, kind: 'review', correct: true })
 assert.equal((await POST()).status, 200)
 assert.equal((await (await GET()).json()).completedToday, true)
 console.log('daily vocabulary API lock, reload, migration and completion tests passed')
+
+// Each hint or skip belongs to a single failed review. Retried requests must not create attempts.
+const attempt = loadRoute('attempt')
+const submit = async (id, correct, trackReview = true, kind = 'review') =>
+  (await attempt.POST({ json: async () => ({ wordId: id, kind, correct, attempt_no: 1, trackReview }) })).json()
+const action = (token, action) => attempt.PATCH({ json: async () => ({ token, action }) })
+rows.vocab_daily = [session()]
+rows.vocab_attempts = []
+const wrong = await submit(1, false)
+assert.ok(wrong.token, 'failed daily review returns an action token')
+assert.equal((await action(wrong.token, 'correct')).status, 400)
+assert.equal((await action(null, 'hint')).status, 400)
+assert.equal((await action(wrong.token, 'hint')).status, 200)
+await action(wrong.token, 'hint')
+await action(wrong.token, 'skip')
+assert.equal(rows.vocab_attempts[0].review_action, 'hint')
+assert.equal(rows.vocab_attempts[0].correct, false)
+assert.equal(rows.vocab_attempts.length, 1)
+assert.equal((await POST()).status, 403)
+const again = await submit(1, false)
+await action(again.token, 'skip')
+assert.equal(rows.vocab_attempts[1].review_action, 'skip')
+assert.ok(!(await submit(1, true)).token)
+await submit(2, true)
+await submit(3, false)
+assert.ok(!(await submit(11, false, false, 'new')).token)
+assert.ok(!(await submit(99, false, false)).token)
+console.log('daily vocabulary action tests passed')
+
+// A reload can reset attempt_no, and voluntary practice may repeat an assigned word.
+const stats = loadRoute('stats')
+const dayBefore = n => new Date(Date.parse(date) - n * 86400000).toISOString().slice(0, 10)
+rows.workday_overrides = []
+rows.vocab_daily.push({ ...session(), date: dayBefore(1), completed_at: dayBefore(1) + 'T12:00:00Z' },
+  { ...session(), date: dayBefore(2) }, { ...session(), date: dayBefore(14) })
+rows.vocab_daily.reverse() // readVocabRows requests ascending date order
+rows.vocab_attempts.push(
+  { date: dayBefore(1), created_at: dayBefore(1) + 'T11:00:00Z', kind: 'review', word_id: 1, correct: false, attempt_no: 1 },
+  { date: dayBefore(1), created_at: dayBefore(1) + 'T11:01:00Z', kind: 'review', word_id: 1, correct: true, attempt_no: 2 },
+  { date: dayBefore(1), created_at: dayBefore(1) + 'T13:00:00Z', kind: 'review', word_id: 2, correct: true, attempt_no: 1 }
+)
+rows.vocab_attempts.unshift(...Array.from({ length: 1000 }, () => ({ date: dayBefore(30), kind: 'new', word_id: 101, correct: true })))
+const report = await (await stats.GET()).json()
+assert.equal(report.today, date)
+assert.equal(report.recentDays.length, 3)
+assert.deepEqual(report.recentDays[0].reviewStats, {
+  attempted: 3, firstCorrect: 1, passed: 2, hints: 1, skips: 1, missedWords: ['old1','old3']
+})
+assert.deepEqual(report.recentDays[1].reviewStats, {
+  attempted: 1, firstCorrect: 0, passed: 1, hints: null, skips: null, missedWords: ['old1']
+})
+assert.equal(report.recentDays[2].reviewStats.attempted, 0)
+assert.equal(report.reviewFirstTotal, 4)
+assert.equal(report.reviewFirstAcc, 25)
+assert.equal(report.streaks[date], 1)
+assert.ok(!JSON.stringify(report).includes(wrong.token))
+console.log('daily vocabulary reporting, historical compatibility and paging tests passed')
