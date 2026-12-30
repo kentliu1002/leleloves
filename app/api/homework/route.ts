@@ -3,6 +3,10 @@ import { waitUntil } from '@vercel/functions';
 import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import pdf from 'pdf-parse';
+import { makeTasks, readFiles } from '../../../lib/task-plan.mjs'
+import { readBuffers, recognizeTasks } from '../../../lib/task-ai.mjs'
+import { createHomeworkAI } from '../../../lib/homework-ai.mjs'
+export const maxDuration = 120
 import { recognizeSubject, recognizeSubjectForPublish } from '../../../lib/homework-subject.mjs';
 import { IMAGE_TITLE_PENDING, needsImageTitle, recognizeImageTitle } from '../../../lib/homework-image-title.mjs';
 import { ensureTodayRecurringHomework } from '../../../lib/recurring-homework.js';
@@ -73,19 +77,35 @@ export async function POST(request: Request) {
   try {
     const oidcToken = request.headers.get('x-vercel-oidc-token') || '';
     const body = await request.json();
-    const { filename, file_url, file_urls } = body;
+    const { filename } = body;
     let content = body.content || '';
     let extractedText = '';
     const cnDate = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const attachmentUrls: string[] = Array.from(new Set([
-      ...(file_url ? [file_url] : []),
-      ...(Array.isArray(file_urls) ? file_urls.map(file => file.url).filter(Boolean) : [])
-    ]));
-    const fileHashes = await Promise.all(attachmentUrls.map(async url => {
-      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-      if (!response.ok) throw new Error('读取作业附件失败，请重新上传');
-      return createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex');
-    }));
+    let files
+    try { files = readFiles(body) }
+    catch { return NextResponse.json({error:'请重新选择附件'}, {status:400}) }
+    if (typeof content !== 'string' || content.length > 20000 || (!content.trim() && !files.length))
+      return NextResponse.json({error:'请检查作业原文或附件'}, {status:400})
+    const file_url = files[0]?.url, file_urls = files
+    const buffers = await readBuffers(files)
+    const fileHashes = buffers.map(file => createHash('sha256').update(file).digest('hex'))
+    const source = body.contentProvided === false ? '' : content.trim()
+    let tasks = body.tasks
+    // 旧小程序和网页仍可直接发布，识别失败时保留原始作业。
+    if (!('tasks' in body) && !files.some(f=>f.type==='word')) {
+      try {
+        const draft = await recognizeTasks(source, files, buffers, createHomeworkAI({oidcToken}))
+        if (files.every((_,i)=>draft.some(t=>t.files.includes(i+1)))) tasks=draft
+      } catch { console.warn('[publish] using original assignment') }
+    }
+    if ('tasks' in body || tasks) {
+      let rows
+      try { rows = makeTasks(tasks, files, source, cnDate, fileHashes) }
+      catch (e:any) { return NextResponse.json({error:e.message}, {status:400}) }
+      const {error} = await svc.from('homework').insert(rows)
+      if (error && error.code !== '23505') throw error
+      return NextResponse.json({success:true,duplicate:!!error,subject:Array.from(new Set(rows.map(r=>r.subject))).join('、'),count:rows.length})
+    }
     const id = submissionId({ filename, content, date: cnDate, fileHashes });
 
     // 附件按实际内容生成编号；纯文字保留短时间重试去重。
@@ -96,8 +116,8 @@ export async function POST(request: Request) {
       .gte('created_at', recentSince)
       .order('created_at', { ascending: false });
     if (recentError) throw recentError;
-    let duplicate = attachmentUrls.length ? null : findRecentDuplicate(recentRows || [], { filename, content });
-    if (attachmentUrls.length) {
+    let duplicate = files.length ? null : findRecentDuplicate(recentRows || [], { filename, content });
+    if (files.length) {
       const { data, error } = await svc.from('homework').select('content, subject').eq('id', id).maybeSingle();
       if (error) throw error;
       duplicate = data;
@@ -123,8 +143,7 @@ export async function POST(request: Request) {
     // A. 处理 PDF 文本提取 (通过 URL 下载)
     if (file_type === 'pdf' && file_url) {
       try {
-        const fileRes = await fetch(file_url);
-        const buffer = Buffer.from(await fileRes.arrayBuffer());
+        const buffer = buffers[0];
         const pdfData = await pdf(buffer);
         extractedText = pdfData.text.substring(0, 1000);
       } catch (e) {
@@ -198,7 +217,7 @@ export async function POST(request: Request) {
 }
 
 // ==========================================
-// 🚀 GET: 获取历史记录 (拉取最新 50 条)
+// 🚀 GET: 获取历史记录 (拉取最新 500 条)
 // ==========================================
 export async function GET(request: Request) {
   try {
@@ -208,10 +227,10 @@ export async function GET(request: Request) {
       .from('homework')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(50);
+      .limit(500);
       
     if (error) throw error;
-    const titleRows = (data || []).filter(row => row.content === IMAGE_TITLE_PENDING && row.file_type === 'image' && row.file_url);
+    const titleRows = (data || []).filter(row => !row.task_meta && row.content === IMAGE_TITLE_PENDING && row.file_type === 'image' && row.file_url);
     if (titleRows.length) waitUntil(Promise.all(titleRows.slice(0, 3).map(row => retryImageTitle(row, oidcToken))));
     const pendingRows = (data || []).filter(row => row.subject === '待识别');
     if (pendingRows.length) waitUntil((async () => {

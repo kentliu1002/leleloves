@@ -38,3 +38,6 @@ await releaseVocabPoints(db, date)
 assert.deepEqual(rows.map(r => r.points), [1,1,0,0])
 assert.equal(await releaseVocabPoints(mockDb([], []), date), false)
 console.log('vocabulary points depend on same-day homework; release is idempotent')
+const notice={...hw[0],submit_type:'notice'}
+assert.equal(await releaseVocabPoints(mockDb([notice], []),date),false)
+assert.equal(await releaseVocabPoints(mockDb([hw[0],{...notice,is_completed:false}], []),date),true)

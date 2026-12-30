@@ -19,8 +19,9 @@ const db = {
     const result = () => {
       const matches = row => filters.every(test => test(row))
       if (operation === 'insert') rows[table].push({ id: rows[table].length + 1, ...payload })
-      if (operation === 'update') rows[table].filter(matches).forEach(row => Object.assign(row, payload))
-      return { data: rows[table].filter(matches).slice(start, end), error: null }
+      const selected = rows[table].filter(matches)
+      if (operation === 'update') selected.forEach(row => Object.assign(row, payload))
+      return { data: selected.slice(start, end), error: null }
     }
     const query = {
       select() { return query },
@@ -188,3 +189,14 @@ assert.equal(report.reviewFirstAcc, 25)
 assert.equal(report.streaks[date], 1)
 assert.ok(!JSON.stringify(report).includes(wrong.token))
 console.log('daily vocabulary reporting, historical compatibility and paging tests passed')
+const finish = id=> homeworkPost(new Request('https://example.test/api/homework/complete',{method:'POST',body:JSON.stringify({id})}))
+rows.homework.push({id:99,submit_type:'print',task_meta:{},is_completed:false,created_at:date})
+assert.equal((await finish(99)).status,400)
+assert.equal(rows.homework.at(-1).is_completed,false)
+rows.homework.push({id:100,submit_type:'notice',is_completed:false,created_at:date})
+assert.equal((await finish(100)).status,200)
+assert.equal(rows.homework.at(-1).is_completed,true)
+const undo=id=>homeworkPost(new Request('https://example.test/api/homework/complete',{method:'POST',body:JSON.stringify({id,undo:true})}))
+assert.equal((await undo(100)).status,200)
+assert.equal(rows.homework.at(-1).is_completed,false)
+assert.equal((await undo(99)).status,400)

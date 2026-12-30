@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   try {
     const { id } = await request.json()
     const { data: hw, error } = await supabase
-      .from('homework').select('id, content, proof_image, ai_feedback').eq('id', id).single()
+      .from('homework').select('id, content, proof_image, ai_feedback, task_meta').eq('id', id).single()
     if (error || !hw) return NextResponse.json({ error: '作业不存在' }, { status: 404 })
 
     // 已有有效结果直接返回（忽略 PROCESSING 残留）
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ feedback: hw.ai_feedback })
     }
 
-    const feedback = await runAnalysis(hw.content, hw.proof_image, supabase, process.env.OPENAI_API_KEY, request.headers.get('x-vercel-oidc-token'))
+    const feedback = await runAnalysis([hw.content,hw.task_meta?.detail].filter(Boolean).join("\n"), hw.proof_image, supabase, process.env.OPENAI_API_KEY, request.headers.get('x-vercel-oidc-token'))
     // Preview validation must not overwrite production homework.
     if (process.env.VERCEL_ENV === 'preview') return NextResponse.json({ feedback })
 

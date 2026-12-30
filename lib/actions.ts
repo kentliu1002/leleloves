@@ -114,14 +114,24 @@ export async function deleteHomework(ids: string[]) {
   // 先查询这些作业的全部文件字段
   const { data: items } = await supabase
     .from('homework')
-    .select('file_url, file_urls, proof_image')
+    .select('file_url, file_urls, proof_image, task_meta')
     .in('id', ids)
 
   if (items) {
     const allNames: string[] = []
+    // 同一批分拆的任务可能共用题图，最后一条删除时再清理附件。
+    const shared = new Set<string>()
+    for (const batch of Array.from(new Set(items.map(it=>it.task_meta?.batch).filter(Boolean)))) {
+      const {data:related,error} = await serviceSupabase.from('homework')
+        .select('id,file_urls').eq('task_meta->>batch',batch)
+      if (error) throw error
+      for (const entry of related || []) {
+        if (!ids.includes(entry.id)) for (const file of JSON.parse(entry.file_urls || '[]')) shared.add(file.url)
+      }
+    }
     for (const item of items) {
       // 老字段：单附件 file_url
-      if (item.file_url) {
+      if (item.file_url && !shared.has(item.file_url)) {
         const n = (item.file_url as string).split('/').pop()
         if (n) allNames.push(n)
       }
@@ -132,6 +142,7 @@ export async function deleteHomework(ids: string[]) {
           if (Array.isArray(arr)) {
             for (const f of arr) {
               const u = typeof f === 'string' ? f : f?.url
+              if (shared.has(u)) continue
               const n = u?.split('/').pop()
               if (n) allNames.push(n)
             }

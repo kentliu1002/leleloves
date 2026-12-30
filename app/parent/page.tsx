@@ -296,9 +296,12 @@ export default function ParentPage() {
                       <span className="text-xs text-gray-400 font-medium">{new Date(item.created_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</span>
                     </div>
                     <p className="text-gray-700 whitespace-pre-wrap leading-relaxed">{item.content}</p>
+                    {item.task_meta && <p className="text-sm text-gray-600 whitespace-pre-wrap">{[item.task_meta.when,item.task_meta.detail].filter(Boolean).join(' · ')}</p>}
                   </div>
                   <div className="sm:w-48 sm:border-l-2 sm:border-gray-200 sm:pl-4 flex flex-col justify-center items-center gap-3">
-                    {item.is_completed?(
+                    {item.submit_type==='reference' ? <span>名单核对</span> :
+                      ['notice','relay'].includes(item.submit_type) ? <span>{!item.is_completed?'待确认':item.submit_type==='relay'?'已转告家长':'已知晓'}</span> :
+                      item.is_completed?(
                       <div className="flex flex-col items-center gap-2">
                         <span className="bg-green-100 text-green-700 font-bold px-3 py-1 rounded-full text-sm">✅ 已打卡</span>
                         {(()=>{

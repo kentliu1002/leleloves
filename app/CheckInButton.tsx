@@ -36,7 +36,7 @@ async function compressImage(file: File): Promise<File> {
   return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
 }
 
-export default function CheckInButton({ id, isCompleted, submitType = 'photo' }: { id: string, isCompleted: boolean, submitType?: string }) {
+export default function CheckInButton({ id, isCompleted, submitType = 'photo', onComplete }: { onComplete?: (id:string)=>void, id: string, isCompleted: boolean, submitType?: string }) {
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(isCompleted)
   const [photos, setPhotos] = useState<File[]>([])
@@ -112,6 +112,7 @@ export default function CheckInButton({ id, isCompleted, submitType = 'photo' }:
       const json = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }))
       if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`)
       setDone(true)
+      onComplete?.(id)
       alert('录音提交成功！🎉')
     } catch (e: any) {
       alert('提交失败：' + e.message)
@@ -158,6 +159,7 @@ export default function CheckInButton({ id, isCompleted, submitType = 'photo' }:
       if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`)
 
       setDone(true)
+      onComplete?.(id)
       alert('打卡成功！太棒啦！🎉')
     } catch (error: any) {
       alert('打卡失败：' + error.message)

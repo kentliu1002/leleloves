@@ -2,6 +2,9 @@
 import React, { useState, useEffect } from 'react'
 import { getHomework } from '../lib/actions'
 import CheckInButton from './CheckInButton'
+import {art,icon,TaskSymbols} from './TaskArt'
+import {splitTasks} from '../lib/task-view.mjs'
+import './task-board.css'
 import SubjectIcon from './SubjectIcon'
 import { historicalVocabStatus } from '../lib/daily-vocab.mjs'
 import { openPdfDirectlyForPrint } from '../lib/homework-pdf-print.mjs'
@@ -46,6 +49,10 @@ function bjDateObj(dateStr: string): Date {
 }
 
 export default function ChildDashboard() {
+  const [panel,setPanel]=useState<{type:string,title:string,rows?:any[]} | null>(null)
+  const [saving,setSaving]=useState('')
+  const [onlyTodo,setOnlyTodo]=useState(false)
+  const [fetchError,setFetchError]=useState(false)
   const [allHomework, setAllHomework] = useState<any[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [pointsData, setPointsData] = useState<PointsData | null>(null)
@@ -94,9 +101,12 @@ export default function ChildDashboard() {
 
   const fetchHW = async () => {
     setIsRefreshing(true)
-    const data = await getHomework()
-    setAllHomework(data || [])
-    setTimeout(() => setIsRefreshing(false), 500)
+    try {
+      const data = await getHomework()
+      setAllHomework(data || [])
+      setFetchError(false)
+    } catch { setFetchError(true) }
+    finally { setIsRefreshing(false) }
   }
 
   useEffect(() => {
@@ -106,6 +116,13 @@ export default function ChildDashboard() {
     const timer = setInterval(() => { fetchHW(); fetchPoints(); fetchVocabStats() }, 300000) // 每5分钟自动刷新
     return () => clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    if (!panel || panel.type === 'send') return
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setPanel(null) }
+    window.addEventListener('keydown',close)
+    return () => window.removeEventListener('keydown',close)
+  },[panel])
 
   const hasPendingImageTitle = allHomework.some(item => item.content === '图片作业（标题识别中）')
   useEffect(() => {
@@ -127,8 +144,7 @@ export default function ChildDashboard() {
   }
 
   // 🚀 全自动打印函数（纯净 DOM 版，防 Vercel 报错）
-  const handlePrint = (e: React.MouseEvent, url: string, type: string) => {
-    e.preventDefault();
+  const handlePrint = (url: string, type: string) => {
     if (openPdfDirectlyForPrint(type, url, navigator.userAgent, navigator.platform, navigator.maxTouchPoints)) {
       window.open(url, '_blank', 'noopener,noreferrer');
       return;
@@ -188,6 +204,7 @@ export default function ChildDashboard() {
         body: JSON.stringify({ id })
       })
       const data = await res.json()
+      if (!res.ok) throw Error(data.error || 'AI 检查失败')
       // 已有缓存结果直接展示
       if (data.feedback) {
         setLocalFeedback(prev => ({ ...prev, [id]: data.feedback }))
@@ -342,632 +359,166 @@ export default function ChildDashboard() {
     : historicalStatus !== null
   const vocabDone = isTodaySelected ? hasVocabTask && !!vocabToday?.completed : historicalStatus === true
 
-  const baseTotal = displayHomework.length;
-  const baseDone = displayHomework.filter((item: any) => item.is_completed).length;
-  const totalHomework = baseTotal + (hasVocabTask ? 1 : 0);
-  const completedHomework = baseDone + (vocabDone ? 1 : 0);
-  const progressRatio = totalHomework === 0 ? 0 : Math.round((completedHomework / totalHomework) * 100);
+  const {groups,notices,work} = splitTasks(displayHomework)
+  const total = work.length + Number(hasVocabTask)
+  const done = work.filter(r=>r.is_completed).length + Number(vocabDone)
+  const pending = notices.filter(n=>!n.is_completed).length
+  const visible = row => !onlyTodo || !row.is_completed
+  const streak = vocabStreaks?.[selectedDate]
 
-  return (
-    <>
-      <style dangerouslySetInnerHTML={{ __html: `
-        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap');
-        body {
-          background: #0a0e27 !important;
-          font-family: 'Nunito','PingFang SC','Helvetica Neue',sans-serif !important;
-        }
-        body::before {
-          content: '';
-          position: fixed; inset: 0;
-          background-image:
-            radial-gradient(1px 1px at 8%  18%, white, transparent),
-            radial-gradient(1px 1px at 28% 58%, white, transparent),
-            radial-gradient(2px 2px at 50%  8%, rgba(255,255,255,.8), transparent),
-            radial-gradient(1px 1px at 68% 38%, white, transparent),
-            radial-gradient(1px 1px at 83% 68%, white, transparent),
-            radial-gradient(2px 2px at 18% 78%, rgba(255,255,255,.6), transparent),
-            radial-gradient(1px 1px at 58% 83%, white, transparent),
-            radial-gradient(1px 1px at 88% 13%, white, transparent),
-            radial-gradient(1px 1px at 43% 48%, rgba(255,255,255,.5), transparent),
-            radial-gradient(2px 2px at 73% 23%, rgba(255,255,255,.7), transparent),
-            radial-gradient(1px 1px at 35% 92%, white, transparent),
-            radial-gradient(1px 1px at 62%  5%, white, transparent),
-            radial-gradient(1px 1px at 95% 50%, rgba(255,255,255,.6), transparent);
-          pointer-events: none; z-index: 0;
-        }
-        .lele-wrap { position: relative; z-index: 1; padding: 20px; max-width: 1100px; margin: 0 auto; }
-
-        /* 指挥中心 */
-        .hq {
-          background: linear-gradient(135deg,#1a2156,#0d1540);
-          border: 2px solid #3b5bdb; border-radius: 28px;
-          padding: 24px 28px; margin-bottom: 18px;
-          display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
-          box-shadow: 0 0 40px rgba(59,91,219,.3), inset 0 1px 0 rgba(255,255,255,.08);
-          position: relative; overflow: hidden;
-        }
-        .hq::after {
-          content: ''; position: absolute; top: -70px; right: -70px;
-          width: 220px; height: 220px;
-          background: radial-gradient(circle,rgba(59,91,219,.25),transparent 70%);
-          pointer-events: none;
-        }
-        @keyframes lele-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
-        .hq-rocket { font-size: 68px; flex-shrink: 0; animation: lele-float 3s ease-in-out infinite;
-          filter: drop-shadow(0 0 18px rgba(100,160,255,.8)); }
-        .hq-info { flex: 1; min-width: 160px; }
-        .hq-label { font-size: 12px; font-weight: 800; color: #74b9ff; letter-spacing: 3px;
-          text-transform: uppercase; margin-bottom: 6px; }
-        .hq-date  { font-size: 30px; font-weight: 900; color: #fff; line-height: 1.15; margin-bottom: 4px; }
-        .hq-sub   { font-size: 14px; color: #a8b8d8; font-weight: 700; }
-
-        .hq-progress { flex-shrink: 0; width: 260px; }
-        .prog-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px; }
-        .prog-label  { font-size: 13px; color: #a8b8d8; font-weight: 800; }
-        .prog-sub    { font-size: 12px; color: #74b9ff; font-weight: 700; margin-top: 2px; }
-        .prog-pct    { font-size: 38px; font-weight: 900; color: #00d2ff; line-height: 1;
-          text-shadow: 0 0 20px rgba(0,210,255,.6); }
-        .prog-bg  { background: rgba(255,255,255,.1); border-radius: 50px; height: 20px;
-          overflow: hidden; border: 1px solid rgba(255,255,255,.1); margin-top: 8px; }
-        .prog-fill { height: 100%; border-radius: 50px; transition: width 1s ease; position: relative; }
-        .prog-fill::after { content: ''; position: absolute; top: 4px; left: 8px; right: 16px;
-          height: 4px; background: rgba(255,255,255,.3); border-radius: 50px; }
-        @keyframes lele-pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
-        .all-done-msg { margin-top: 8px; font-size: 13px; color: #6ee7b7; font-weight: 800;
-          text-align: center; animation: lele-pulse 1.5s ease-in-out infinite; }
-
-        .refresh-btn {
-          flex-shrink: 0; background: linear-gradient(135deg,#3b5bdb,#1c3faa);
-          border: none; border-radius: 20px; padding: 16px 22px; cursor: pointer;
-          display: flex; flex-direction: column; align-items: center; gap: 6px;
-          box-shadow: 0 4px 15px rgba(59,91,219,.5); transition: transform .15s, opacity .15s;
-        }
-        .refresh-btn:active { transform: scale(.93); }
-        .refresh-btn.busy   { opacity: .5; cursor: not-allowed; }
-        .refresh-btn .ricon { font-size: 28px; display: inline-block; }
-        @keyframes lele-spin { to{transform:rotate(360deg)} }
-        .refresh-btn .ricon.spin { animation: lele-spin .7s linear infinite; }
-        .refresh-btn .rlabel { font-size: 13px; color: #fff; font-weight: 800; }
-
-        /* 日期条 */
-        .date-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px;
-          margin-bottom: 18px; scrollbar-width: none; }
-        .date-strip::-webkit-scrollbar { display: none; }
-        .date-chip { flex-shrink: 0; background: rgba(255,255,255,.06);
-          border: 2px solid rgba(255,255,255,.1); border-radius: 18px;
-          padding: 11px 18px; text-align: center; cursor: pointer;
-          transition: all .2s; min-width: 80px; }
-        .date-chip.sel { background: linear-gradient(135deg,#3b5bdb,#1864ab);
-          border-color: #74b9ff; box-shadow: 0 0 20px rgba(59,91,219,.5); transform: scale(1.05); }
-        .date-chip .wd { font-size: 11px; font-weight: 800; color: #74b9ff; margin-bottom: 4px; display: block; }
-        .date-chip.sel .wd { color: #bfdbfe; }
-        .date-chip .md { font-size: 20px; font-weight: 900; color: #8898aa; display: block; }
-        .date-chip.sel .md { color: #fff; }
-
-        /* 作业卡片 */
-        .hw-card {
-          background: linear-gradient(135deg,#141b42,#0d1540);
-          border: 2px solid rgba(59,91,219,.35); border-radius: 24px;
-          margin-bottom: 14px; overflow: hidden; display: flex; flex-direction: column;
-          box-shadow: 0 8px 30px rgba(0,0,0,.4); transition: transform .2s, box-shadow .2s;
-        }
-        .hw-card:hover { transform: translateY(-2px); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
-        .hw-card.done  { border-color: rgba(47,158,68,.35); opacity: .82; }
-
-        .hw-card-main { display: flex; }
-
-        .subj-band { width: 108px; flex-shrink: 0; display: flex; flex-direction: column;
-          align-items: center; justify-content: center; padding: 18px 8px; position: relative; overflow: hidden; }
-        .subj-band::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.04); }
-        .subj-name { font-size: 17px; font-weight: 900; color: #fff; letter-spacing: 2px;
-          position: relative; z-index: 1; }
-
-        .card-body  { flex: 1; padding: 20px 20px 20px 16px; }
-        .card-title { font-size: 19px; font-weight: 900; color: #e8f0ff; line-height: 1.45;
-          margin-bottom: 12px; white-space: pre-wrap; }
-        .card-meta  { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .meta-chip  { font-size: 12px; font-weight: 800; color: #6c84aa;
-          background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08);
-          border-radius: 50px; padding: 3px 10px; }
-
-        .card-actions { padding: 14px 16px; background: rgba(0,0,0,.2);
-          border-left: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column;
-          justify-content: center; gap: 9px; min-width: 156px; flex-shrink: 0; }
-
-        .act-btn { border: none; border-radius: 13px; padding: 11px 14px; font-size: 14px;
-          font-weight: 900; cursor: pointer; display: flex; align-items: center;
-          justify-content: center; gap: 7px; transition: transform .15s, filter .15s;
-          width: 100%; text-decoration: none; font-family: inherit; }
-        .act-btn:active { transform: scale(.93); filter: brightness(.88); }
-        .btn-preview { background: linear-gradient(135deg,#1971c2,#0b4f8f); color: #fff;
-          box-shadow: 0 4px 12px rgba(25,113,194,.4); }
-        .btn-print   { background: linear-gradient(135deg,#e67700,#9a5000); color: #fff;
-          box-shadow: 0 4px 12px rgba(230,119,0,.4); }
-        .btn-checkin { background: linear-gradient(135deg,#ffd43b,#f08c00); color: #1a1a1a;
-          box-shadow: 0 4px 14px rgba(255,212,59,.5); padding: 13px 14px; }
-        .done-badge  { background: linear-gradient(135deg,#2f9e44,#155724); color: #fff;
-          border-radius: 13px; padding: 13px 14px; font-size: 14px; font-weight: 900;
-          text-align: center; box-shadow: 0 0 15px rgba(47,158,68,.4); width: 100%; }
-        .btn-ai      { background: linear-gradient(135deg,#6366f1,#4338ca); color: #fff;
-          box-shadow: 0 4px 12px rgba(99,102,241,.4); }
-        .btn-ai:disabled { background: linear-gradient(135deg,#94a3b8,#64748b);
-          box-shadow: none; cursor: not-allowed; }
-
-        .hw-ai-section { border-top: 1px solid rgba(255,255,255,.06);
-          padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
-        .ai-expand   { background: rgba(99,102,241,.15); color: #a5b4fc;
-          border: 1px solid rgba(99,102,241,.3); border-radius: 13px; }
-        .hw-audio-section { border-top: 1px solid rgba(255,255,255,.06); padding: 12px 16px 14px; }
-        .audio-label { font-size: 13px; color: #74b9ff; font-weight: 800; margin-bottom: 8px; }
-        .audio-wrap { width: 100%; height: 56px; display: flex; align-items: center; overflow: hidden; }
-        .audio-player { width: 71.4%; height: 40px; border-radius: 10px; display: block;
-          transform: scale(1.4); transform-origin: left center; }
-
-        .ai-content-box { padding: 16px; background: rgba(0,0,0,.25);
-          border-radius: 14px; font-size: 14px; line-height: 1.8; color: #cbd5e1;
-          white-space: pre-wrap; border: 1px solid rgba(255,255,255,.08); }
-
-        /* ── 积分卡 ── */
-        .points-card {
-          background: linear-gradient(135deg,#0f1e6b,#1a2f8a);
-          border: 2px solid #ffd43b;
-          border-radius: 24px;
-          padding: 18px 28px;
-          margin-bottom: 18px;
-          display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
-          box-shadow: 0 0 30px rgba(255,212,59,.2), inset 0 1px 0 rgba(255,255,255,.08);
-          position: relative; overflow: hidden;
-        }
-        .points-card::after {
-          content: '';
-          position: absolute; top: -40px; right: -40px;
-          width: 160px; height: 160px;
-          background: radial-gradient(circle,rgba(255,212,59,.15),transparent 70%);
-          pointer-events: none;
-        }
-        .points-star { font-size: 48px; flex-shrink: 0; filter: drop-shadow(0 0 12px rgba(255,212,59,.8)); }
-        .points-main { flex: 1; min-width: 120px; }
-        .points-label { font-size: 12px; font-weight: 800; color: #ffd43b; letter-spacing: 2px; margin-bottom: 4px; }
-        .points-total { font-size: 48px; font-weight: 900; color: #fff; line-height: 1;
-          text-shadow: 0 0 20px rgba(255,212,59,.5); }
-        .points-unit  { font-size: 16px; color: #ffd43b; font-weight: 800; margin-left: 6px; }
-        .points-divider { width: 2px; height: 60px; background: rgba(255,212,59,.25); flex-shrink: 0; }
-        .points-yesterday { flex-shrink: 0; text-align: center; min-width: 120px; }
-        .points-yd-label  { font-size: 12px; font-weight: 800; color: #a8b8d8; margin-bottom: 6px; }
-        .points-yd-val    { font-size: 32px; font-weight: 900; line-height: 1; }
-        .points-yd-val.pos { color: #69db7c; text-shadow: 0 0 12px rgba(105,219,124,.5); }
-        .points-yd-val.neg { color: #ff6b6b; text-shadow: 0 0 12px rgba(255,107,107,.5); }
-        .points-yd-val.zero { color: #6c84aa; }
-        .points-yd-reason { font-size: 11px; color: #6c84aa; font-weight: 700; margin-top: 4px;
-          max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-        /* ── 积分规则面板 ── */
-        .points-guide { flex-shrink: 0; min-width: 200px; }
-        .guide-title  { font-size: 11px; font-weight: 800; color: #ffd43b;
-          letter-spacing: 2px; margin-bottom: 10px; }
-        .guide-rows   { display: flex; flex-direction: column; gap: 6px; }
-        .guide-row    { display: flex; align-items: center; gap: 8px; }
-        .guide-icon   { font-size: 16px; flex-shrink: 0; }
-        .guide-desc   { font-size: 12px; font-weight: 700; color: #a8b8d8; flex: 1; line-height: 1.3; }
-        .guide-pts    { font-size: 14px; font-weight: 900; flex-shrink: 0; min-width: 36px; text-align: right; }
-        .guide-pts.g10 { color: #ffd43b; text-shadow: 0 0 8px rgba(255,212,59,.5); }
-        .guide-pts.g8  { color: #74c0fc; }
-        .guide-pts.g6  { color: #8ce99a; }
-        .guide-pts.g0  { color: #4a5a7a; }
-
-        /* 空状态 */
-        .empty-state { background: linear-gradient(135deg,#141b42,#0d1540);
-          border: 2px solid rgba(59,91,219,.25); border-radius: 24px;
-          text-align: center; padding: 80px 40px; color: #4a5a7a; }
-        .empty-state .ei { font-size: 72px; margin-bottom: 16px; }
-        .empty-state p   { font-size: 20px; font-weight: 800; }
-
-        /* 附加任务卡 */
-        .vocab-card {
-          display: flex; align-items: center; justify-content: space-between;
-          background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e3a8a 100%);
-          border: 1px solid rgba(167,139,250,.3);
-          border-radius: 16px; padding: 16px 18px;
-          margin: 0 0 16px; text-decoration: none; color: #fff;
-          box-shadow: 0 4px 16px rgba(99,102,241,.2);
-        }
-        .vocab-card.vdone { opacity: .82; border-color: rgba(47,158,68,.4); }
-        .vocab-left { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
-        .vocab-icon {
-          font-size: 32px; flex-shrink: 0;
-          width: 48px; height: 48px;
-          display: flex; align-items: center; justify-content: center;
-          background: rgba(167,139,250,.15);
-          border-radius: 12px;
-        }
-        .vocab-title { font-size: 15px; font-weight: 900; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .vocab-badge {
-          font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 50px;
-          background: rgba(252,165,165,.18); color: #fca5a5; border: 1px solid rgba(252,165,165,.3);
-        }
-        .vocab-badge.ok {
-          background: rgba(110,231,183,.15); color: #6ee7b7; border-color: rgba(110,231,183,.3);
-        }
-        .vocab-sub { font-size: 12px; color: #c4b5fd; margin-top: 3px; font-weight: 600; }
-        .vocab-right { text-align: right; flex-shrink: 0; }
-        .vocab-mastered {
-          font-size: 24px; font-weight: 900; color: #a78bfa; line-height: 1;
-        }
-        .vocab-mastered-label { font-size: 11px; color: #c4b5fd; margin-top: 4px; font-weight: 600; }
-        .vocab-start-btn {
-          flex-shrink: 0; margin-left: 14px;
-          padding: 10px 18px; border-radius: 12px;
-          font-size: 14px; font-weight: 800; white-space: nowrap;
-          background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff;
-          box-shadow: 0 4px 12px rgba(99,102,241,.4);
-        }
-        .vocab-start-btn.done {
-          background: rgba(110,231,183,.15); color: #6ee7b7;
-          border: 1px solid rgba(110,231,183,.3); box-shadow: none;
-        }
-        /* 紧凑的首页摘要和清晰的作业阅读区 */
-        .lele-wrap { padding: 16px; }
-        .points-card { padding: 12px 20px; margin-bottom: 12px; gap: 14px; overflow: visible; }
-        .points-star { font-size: 34px; }
-        .points-total { font-size: 36px; }
-        .points-divider { height: 42px; }
-        .points-yesterday { min-width: 90px; }
-        .points-yd-label { margin-bottom: 3px; }
-        .points-yd-val { font-size: 24px; }
-        .points-details { position: relative; z-index: 2; }
-        .points-details summary { cursor: pointer; color: #ffe27a; font-size: 15px; font-weight: 800; padding: 12px; border-radius: 12px; background: rgba(255,255,255,.08); }
-        .points-details[open] .points-guide { position: absolute; right: 0; top: 100%; margin-top: 6px; padding: 16px; background: #121d4d; border: 1px solid #ffd43b; border-radius: 14px; box-shadow: 0 8px 24px #050a1c; }
-        .hq { padding: 12px 20px; margin-bottom: 12px; gap: 16px; }
-        .hq-rocket { font-size: 42px; }
-        .hq-label { margin-bottom: 3px; }
-        .hq-date { font-size: 24px; }
-        .hq-sub { font-size: 13px; }
-        .hq-progress { width: 220px; }
-        .prog-pct { font-size: 30px; }
-        .prog-bg { height: 12px; margin-top: 4px; }
-        .refresh-btn { padding: 10px 14px; border-radius: 14px; gap: 2px; }
-        .refresh-btn .ricon { font-size: 20px; }
-        .date-strip { margin-bottom: 12px; }
-        .date-chip { padding: 8px 14px; min-width: 70px; }
-        .date-chip .md { font-size: 17px; }
-        .vocab-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-        .vocab-grid .vocab-card { margin: 0; min-width: 0; }
-        .hw-card { background: linear-gradient(135deg,#142454,#101c48); border-color: rgba(114,166,255,.6); border-radius: 18px; }
-        .hw-card-main { display: flex; flex-direction: column; }
-        .subj-band { width: auto; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 16px 22px 6px; background: transparent; overflow: visible; }
-        .subj-band::after { display: none; }
-        .subject-icon-art { width: 48px; height: 48px; flex-shrink: 0; filter: drop-shadow(0 3px 6px rgba(0,0,0,.24)); }
-        .subj-name { font-size: 21px; letter-spacing: 0; }
-        .homework-status { font-size: 13px; font-weight: 800; color: #ffc0b8; background: rgba(251,146,146,.14); border: 1px solid rgba(251,146,146,.45); padding: 4px 10px; border-radius: 999px; }
-        .homework-status.completed { color: #a8f0bd; background: rgba(70,200,110,.12); border-color: rgba(70,200,110,.4); }
-        .card-body { padding: 6px 24px 14px; min-width: 0; }
-        .card-title { font-size: 19px; line-height: 1.8; overflow-wrap: anywhere; font-weight: 700; }
-        .card-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; padding: 12px 22px 16px; background: transparent; border-left: 0; border-top: 1px solid rgba(180,205,255,.18); }
-        .btn-print { background: linear-gradient(135deg,#11bba5,#087f79); box-shadow: 0 4px 12px rgba(17,187,165,.25); }
-        .card-actions > .act-btn { width: 108px; min-width: 108px; min-height: 44px; }
-        .card-actions .checkin-action { width: 108px; min-width: 108px; max-width: 100%; font-weight: bold; }
-        .card-actions > .act-btn, .checkin-action button { font-size: 16px; height: 46px; border-radius: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
-        @media (min-width: 681px) {
-          .hw-card-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-          .subj-band { grid-column: 1 / -1; }
-          .card-body { grid-column: 1; }
-          .card-actions { grid-column: 2; align-self: end; border-top: 0; padding-top: 6px; }
-        }
-        @media (max-width: 680px) {
-          .vocab-grid { grid-template-columns: 1fr; }
-          .points-card { gap: 10px; }
-          .points-main { min-width: 90px; }
-          .points-divider { display: none; }
-          .points-yesterday { min-width: 65px; max-width: 80px; }
-          .points-yd-reason { max-width: 80px; }
-          .points-label { letter-spacing: 0; }
-          .points-details summary { font-size: 14px; }
-          .hq-info { min-width: 130px; }
-          .hq-progress { width: auto; flex: 1 1 180px; }
-          .subj-band { padding: 14px 16px 6px; }
-          .subject-icon-art { width: 42px; height: 42px; }
-          .card-body { padding: 6px 18px 14px; }
-          .card-actions { justify-content: flex-start; padding: 12px 16px 16px; }
-          .card-actions > .act-btn { flex: 1; min-width: 78px; }
-          .card-actions .checkin-action { flex: 1; width: auto; min-width: 78px; }
-        }
-      ` }} />
-
-      <div className="lele-wrap">
-
-        {/* ── 积分卡 ── */}
-        <div className="points-card">
-          <div className="points-star">⭐</div>
-          <div className="points-main">
-            <div className="points-label">🏆 乐乐的总积分</div>
-            <div>
-              <span className="points-total">{pointsData ? pointsData.total : '—'}</span>
-              <span className="points-unit">分</span>
-            </div>
-          </div>
-          <div className="points-divider" />
-          <div className="points-yesterday">
-            <div className="points-yd-label">昨日获得</div>
-            {pointsData ? (
-              <>
-                <div className={`points-yd-val ${pointsData.yesterday.points > 0 ? 'pos' : pointsData.yesterday.points < 0 ? 'neg' : 'zero'}`}>
-                  {pointsData.yesterday.hasRecord
-                    ? (pointsData.yesterday.points > 0 ? `+${pointsData.yesterday.points}` : `${pointsData.yesterday.points}`)
-                    : '—'}
-                </div>
-                {pointsData.yesterday.hasRecord && pointsData.yesterday.reason && (
-                  <div className="points-yd-reason" title={pointsData.yesterday.reason}>
-                    {pointsData.yesterday.reason}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="points-yd-val zero">—</div>
-            )}
-          </div>
-          <div className="points-divider" />
-          <details className="points-details">
-            <summary>📋 积分规则</summary>
-            <div className="points-guide">
-            {pointsData ? (
-              <>
-                <div className="guide-title">{scoreGuide.title}</div>
-                <div className="guide-rows">
-                  {scoreGuide.rows.map((r, i) => (
-                    <div key={i} className="guide-row">
-                      <span className="guide-icon">{r.icon}</span>
-                      <span className="guide-desc">{r.desc}</span>
-                      <span className={`guide-pts ${r.cls}`}>{r.pts}分</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="guide-title" style={{color:'#6c84aa'}}>积分规则加载中…</div>
-            )}
-            </div>
-          </details>
-        </div>
-
-        {/* 指挥中心 */}
-        <div className="hq">
-          <div className="hq-rocket">🚀</div>
-
-          <div className="hq-info">
-            <div className="hq-label">🛸 {isTodaySelected ? (currentWindow ? '假期/周末任务中心' : '今日任务中心') : '历史作业回顾'}</div>
-            <div className="hq-date">{isTodaySelected && currentWindow ? `${currentWindow.windowStart} ~ ${currentWindow.windowEnd}` : displayDateStr}</div>
-            <div className="hq-sub">{isTodaySelected && currentWindow ? '以下是整个假期/周末窗口的全部作业，加油完成！' : '加油，乐乐！今天的任务等你来完成！'}</div>
-          </div>
-
-          <div className="hq-progress">
-            <div className="prog-header">
-              <div>
-                <div className="prog-label">完成进度</div>
-                <div className="prog-sub">{!isTodaySelected && historicalStatus === null ? '状态暂不可用' : `${completedHomework} / ${totalHomework} 个任务`}</div>
-              </div>
-              <div className="prog-pct">{!isTodaySelected && historicalStatus === null ? '—' : `${progressRatio}%`}</div>
-            </div>
-            <div className="prog-bg">
-              <div
-                className="prog-fill"
-                style={{
-                  width: `${progressRatio}%`,
-                  background: progressRatio === 100 && totalHomework > 0
-                    ? 'linear-gradient(90deg,#40c057,#2f9e44)'
-                    : 'linear-gradient(90deg,#00d2ff,#3b5bdb)',
-                  boxShadow: progressRatio === 100 && totalHomework > 0
-                    ? '0 0 12px rgba(64,192,87,.7)'
-                    : '0 0 12px rgba(0,210,255,.7)',
-                }}
-              />
-            </div>
-            {(isTodaySelected || historicalStatus !== null) && progressRatio === 100 && totalHomework > 0 && (
-              <div className="all-done-msg">🎉 今天的任务全部完成啦！太棒了！</div>
-            )}
-          </div>
-
-          <button
-            onClick={() => window.location.reload()}
-            className="refresh-btn"
-          >
-            <span className="ricon">🔄</span>
-            <span className="rlabel">刷新</span>
-          </button>
-        </div>
-
-        {/* 日期选择器 */}
-        <div className="date-strip">
-          {last7Days.map((date, index) => {
-            const isToday = index === 0
-            const d = bjDateObj(date)
-            const wd = isToday ? 'Today' : d.toLocaleDateString('zh-CN', { weekday: 'short' })
-            const md = isToday ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`
-            return (
-              <button
-                key={date}
-                onClick={() => setSelectedDate(date)}
-                className={`date-chip${selectedDate === date ? ' sel' : ''}`}
-              >
-                <span className="wd">{wd}</span>
-                <span className="md">{md}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="vocab-grid">
-        <a href="/wordbook" className="vocab-card" style={{ background: 'linear-gradient(135deg,#163d55,#18505e,#173d63)', borderColor: 'rgba(110,231,183,.35)' }}>
-          <div className="vocab-left">
-            <div className="vocab-icon">📖</div>
-            <div><div className="vocab-title" style={{ fontSize: 18 }}>必考单词本</div><div className="vocab-sub" style={{ fontSize: 15, color: '#c5f4e5' }}>四年级上册 · 按单元自由学习</div></div>
-          </div>
-          <div className="vocab-start-btn" style={{ background: '#235c64', fontSize: 16 }}>打开 ›</div>
-        </a>
-
-        {!isTodaySelected && (
-          <div className={`vocab-card${vocabDone ? ' vdone' : ''}`}>
-            <div className="vocab-left">
-              <div className="vocab-icon">📚</div>
-              <div>
-                <div className="vocab-title">天天背单词
-                  <span className={`vocab-badge${vocabDone ? ' ok' : ''}`}>
-                    {historicalStatus === null ? '状态暂不可用' : vocabDone ? '✅ 已完成' : '未完成'}
-                    {typeof vocabStreaks?.[selectedDate] === 'number' && ` · 已连续打卡 ${vocabStreaks[selectedDate]} 次`}
-                  </span>
-                </div>
-                <div className="vocab-sub">{historicalStatus === null ? '请刷新后重试' : vocabDone ? '当日单词任务已完成' : '当日单词任务未完成'}</div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 作业列表 */}
-        {/* 每日英语单词 · 必做任务（每天自动生成在当天作业列表里，纳入完成进度）*/}
-        {isTodaySelected && hasVocabTask && (
-          <a href="/words" className={`vocab-card${vocabDone ? ' vdone' : ''}`}>
-            <div className="vocab-left">
-              <div className="vocab-icon">📚</div>
-              <div>
-                <div className="vocab-title">
-                  天天背单词
-                  <span className={`vocab-badge${vocabDone ? ' ok' : ''}`}>
-                    {vocabDone ? '✅ 已完成' : '必做 · 待完成'}
-                    {typeof vocabStreaks?.[selectedDate] === 'number' && ` · 已连续打卡 ${vocabStreaks[selectedDate]} 次`}
-                  </span>
-                </div>
-                <div className="vocab-sub">
-                  {vocabDone
-                    ? '今日单词任务已完成'
-                    : `${vocabToday!.newCount} 个新词 + ${vocabToday!.reviewCount} 个复习`}
-                </div>
-              </div>
-            </div>
-            <div className="vocab-right">
-              <div className="vocab-mastered">{vocabStats?.masteredCount ?? '—'}</div>
-              <div className="vocab-mastered-label">已掌握</div>
-            </div>
-            <div className={`vocab-start-btn${vocabDone ? ' done' : ''}`}>
-              {vocabDone ? '✅ 已完成' : '开始 ›'}
-            </div>
-          </a>
-        )}
-
-        </div>
-
-        {displayHomework.length === 0 && (
-          <div className="empty-state">
-            <div className="ei">📭</div>
-            <p>{isTodaySelected ? '今日暂无作业记录' : '当日暂无作业记录'}</p>
-          </div>
-        )}
-
-        {displayHomework.map((item: any) => {
-          const uploadTime = new Date(item.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-          // 解析附件：优先 file_urls 数组；否则回落到单个 file_url
-          let files: { url: string, type: string, filename?: string }[] = []
-          if (item.file_urls) {
-            try { files = JSON.parse(item.file_urls) } catch { files = [] }
-          }
-          if (files.length === 0 && item.file_url) {
-            files = [{ url: item.file_url, type: item.file_type || 'image' }]
-          }
-          const audioFiles = files.filter(f => f.type === 'audio')
-          const nonAudioFiles = files.filter(f => f.type !== 'audio')
-          const typeCounts: Record<string, number> = {}
-          files.forEach(f => { typeCounts[f.type] = (typeCounts[f.type] || 0) + 1 })
-          return (
-            <div key={item.id} className={`hw-card${item.is_completed ? ' done' : ''}`}>
-
-              <div className="hw-card-main">
-                <div className="subj-band">
-                  <SubjectIcon subject={item.subject} />
-                  <div className="subj-name">{item.subject}作业</div>
-                  <span className={`homework-status${item.is_completed ? ' completed' : ''}`}>{item.is_completed ? '已完成' : '待完成'}</span>
-                </div>
-
-                <div className="card-body">
-                  <div className="card-title">{item.content}</div>
-                  <div className="card-meta">
-                    <span className="meta-chip">🕒 上传：{uploadTime}</span>
-                    {typeCounts.pdf   > 0 && <span className="meta-chip">📄 PDF附件{typeCounts.pdf   > 1 ? ` ×${typeCounts.pdf}`   : ''}</span>}
-                    {typeCounts.image > 0 && <span className="meta-chip">🖼️ 图片附件{typeCounts.image > 1 ? ` ×${typeCounts.image}` : ''}</span>}
-                    {typeCounts.word  > 0 && <span className="meta-chip">📝 Word附件{typeCounts.word  > 1 ? ` ×${typeCounts.word}`  : ''}</span>}
-                    {typeCounts.audio > 0 && <span className="meta-chip">🎵 听力附件{typeCounts.audio > 1 ? ` ×${typeCounts.audio}` : ''}</span>}
-                  </div>
-                </div>
-
-                <div className="card-actions">
-                  {nonAudioFiles.length === 0 && <>
-                    <button className="act-btn btn-preview" onClick={() => openTextHomework(item.content, false)}>👀 预览</button>
-                    <button className="act-btn btn-print" onClick={() => openTextHomework(item.content, true)}>🖨️ 打印</button>
-                  </>}
-                  {nonAudioFiles.map((f, i) => (
-                    <React.Fragment key={f.url}>
-                      <a href={f.url} target="_blank" rel="noopener noreferrer" className="act-btn btn-preview">
-                        👀 预览{nonAudioFiles.length > 1 ? ` ${i + 1}` : ''}
-                      </a>
-                      <button className="act-btn btn-print" onClick={(e) => handlePrint(e, f.url, f.type)}>
-                        🖨️ 打印{nonAudioFiles.length > 1 ? ` ${i + 1}` : ''}
-                      </button>
-                    </React.Fragment>
-                  ))}
-                  {item.is_completed ? (
-                    <div className="done-badge">✅ 已完成打卡！</div>
-                  ) : (
-                    <div className="checkin-action">
-                      <CheckInButton id={item.id} isCompleted={item.is_completed} submitType={item.submit_type} />
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {audioFiles.length > 0 && (
-                <div className="hw-audio-section">
-                  {audioFiles.map((f, i) => (
-                    <div key={f.url} style={{ marginBottom: i < audioFiles.length - 1 ? 12 : 0 }}>
-                      <div className="audio-label">🎵 英语听力{audioFiles.length > 1 ? ` ${i + 1}` : ''}</div>
-                      <div className="audio-wrap">
-                        <audio controls src={f.url} className="audio-player" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {item.is_completed && (() => {
-                const feedback = localFeedback[item.id] || item.ai_feedback
-                if (feedback) {
-                  const expanded = expandedFeedback.has(item.id)
-                  return (
-                    <div className="hw-ai-section">
-                      <button
-                        className="act-btn ai-expand"
-                        onClick={() => setExpandedFeedback(prev => {
-                          const s = new Set(prev)
-                          expanded ? s.delete(item.id) : s.add(item.id)
-                          return s
-                        })}
-                      >
-                        {expanded ? '▲ 收起AI分析' : '📊 查看AI分析结果'}
-                      </button>
-                      {expanded && <div className="ai-content-box">{cleanMarkdown(feedback)}</div>}
-                    </div>
-                  )
-                }
-                return (
-                  <div className="hw-ai-section">
-                    <button className="act-btn btn-ai" onClick={() => handleAnalyze(item.id)} disabled={analyzing.has(item.id)}>
-                      {analyzing.has(item.id) ? '🤖 AI分析中...' : '🤖 AI检查作业'}
-                    </button>
-                  </div>
-                )
-              })()}
-
-            </div>
-          )
-        })}
-
+  function filesOf(row) {
+    let files:any[] = []
+    try { files = JSON.parse(row.file_urls || '[]') || [] } catch {}
+    if (!files.length && row.file_url) files = [{url:row.file_url,type:row.file_type}]
+    return files.filter(f=>typeof f?.url==='string' && /^https:\/\//.test(f.url))
+  }
+  function checked(id:string, value=true) {
+    setAllHomework(rows=>rows.map(r=>r.id===id ? {...r,is_completed:value} : r))
+    setPanel(null)
+    fetchPoints()
+    fetchHW()
+  }
+  async function confirmItem(row) {
+    if (saving) return
+    if(row.is_completed && !confirm('撤销「'+row.content+'」的反馈？'))return
+    setSaving(row.id)
+    try {
+      const res=await fetch('/api/homework/complete',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:row.id,undo:!!row.is_completed})})
+      const result=await res.json()
+      if(!res.ok || !result.success)throw Error(result.error || '操作失败，请重试')
+      checked(row.id,!row.is_completed)
+    } catch(e:any){alert('未能保存，请刷新核对。'+e.message)}
+    finally {setSaving('')}
+  }
+  function attachments(row,print=false) {
+    const files=filesOf(row).filter(f=>f.type!=='audio')
+    if(!files.length) return openTextHomework([row.content,row.task_meta?.detail].filter(Boolean).join('\n'),print)
+    if(files.length>1) return setPanel({type:print?'print':'preview',title:row.content,rows:[row]})
+    if(print && files[0].type!=='word') return handlePrint(files[0].url,files[0].type)
+    window.open(files[0].url,'_blank','noopener,noreferrer')
+  }
+  function fileRows(rows,printing=false) {
+    const unique=new Map<string,any>()
+    for(const row of rows) for (const f of filesOf(row)) unique.set(f.url,f)
+    return Array.from(unique.values()).map((f,i)=>
+      <div key={f.url}>
+        {f.type==='audio'?<audio src={f.url} controls/>:<>
+          <div className="row"><a href={f.url} className="source-file" target="_blank" rel="noreferrer">{i+1}. {f.filename || '查看附件'}</a>
+          {f.type!=='word' && <button className="act printbtn" onClick={()=>handlePrint(f.url,f.type)}>{icon('printer')}打印{printing?'第'+(i+1)+'份':''}</button>}</div>
+          {f.type==='image' && <img src={f.url} alt={'题图 '+(i+1)}/>}
+        </>}
+      </div>)
+  }
+  function task(row) {
+    const meta=row.task_meta
+    const offline=row.submit_type==='offline'
+    const audio=row.submit_type==='audio'
+    const complete=row.is_completed
+    const print=!audio && (!meta || ['suggest','print'].includes(row.submit_type))
+    const label=offline?'线下完成':audio?'录音提交':row.submit_type==='suggest'?'建议打印':row.submit_type==='print'?'需要打印':'拍照提交'
+    const verb=/订正/.test(row.content)&&!row.content.includes('检查')?'我订正了':/检查/.test(row.content)?'我检查了':/^读|朗读|阅读/.test(row.content)?'我读完了':/习作|作文/.test(row.content)?'我写完了':/^复习/.test(row.content)?'我复习了':'我完成了'
+    const detail=[meta?.when,meta?.detail].filter(Boolean).join(' · ')
+    const feedback=localFeedback[row.id] || row.ai_feedback
+    const expanded=expandedFeedback.has(row.id)
+    return <div className={'work '+(print?'print':'offline')+(complete?' checked':'')} key={row.id}>
+      <div className="kicon">{icon(complete?'check':print?'printer':/读|背诵|复习第/.test(row.content)?'read':'pen',23)}</div>
+      <div className="descr">
+        <h3>{!meta && row.content?.length>40 ? <button className="original" onClick={()=>setPanel({type:'source',title:row.subject+'作业',rows:[row]})}>{row.content}</button>:row.content}</h3>
+        <p><strong>{label}</strong>{detail && <><i className="sep"/>{detail}</>}</p>
+        {filesOf(row).filter(f=>f.type==='audio').map(f=><audio key={f.url} controls src={f.url}/>)}
+        {!print && filesOf(row).some(f=>f.type!=='audio') && <button className="source-file" onClick={()=>attachments(row)}>{icon('eye')}查看附件</button>}
+        {complete && !offline && !audio && (feedback && feedback!=='__PROCESSING__' ? <>
+          <button className="feedback-toggle" onClick={()=>setExpandedFeedback(prev=>{
+            const s=new Set(prev)
+            if(expanded)s.delete(row.id)
+            else s.add(row.id)
+            return s
+          })}>{expanded?'收起批改':'查看 AI 批改'}</button>
+          {expanded && <p>{cleanMarkdown(feedback)}</p>}
+        </> : <button className="feedback-toggle" disabled={analyzing.has(row.id)} onClick={()=>handleAnalyze(row.id)}>{analyzing.has(row.id)?'分析中…':'AI 检查作业'}</button>)}
       </div>
-    </>
-  )
+      <div className="todo">
+        {print && <><button className="act" onClick={()=>attachments(row)}>{icon('eye')}预览</button>
+        <button className="act printbtn" onClick={()=>attachments(row,true)}>{icon('printer')}打印</button></>}
+        {offline ? <button className={'act wide '+(complete?'done':'confirm')} disabled={!!saving} onClick={()=>confirmItem(row)}>
+          {icon(complete?'checkin':'circle')}{saving===row.id?'保存中':complete?'已完成':verb}</button>
+        : complete ? <span className="act done">{icon('checkin')}已提交</span> :
+        <button className={'act send '+(print?'':'wide')} onClick={()=>setPanel({type:'send',title:row.content,rows:[row]})}>
+          {!audio && icon('camera')}{print?'提交':label}</button>}
+      </div>
+    </div>
+  }
+  const panelRows=panel?.rows || []
+  return <div className="student-board">
+    <TaskSymbols/>
+    <div className="wrap">
+      <header className="top">{art('rocket','rocket')}
+        <div className="identity"><h1>{!isTodaySelected?'历史任务':currentWindow?'假期任务':'今日任务'}</h1>
+          <button className="date" onClick={()=>setPanel({type:'dates',title:'查看哪一天？'})}>{icon('calendar',17)}
+            {isTodaySelected && currentWindow ? currentWindow.windowStart.slice(5)+' 至 '+currentWindow.windowEnd.slice(5) : displayDateStr}{icon('chev',14)}</button>
+        </div>
+        <button className="filter" role="switch" aria-checked={onlyTodo} onClick={()=>setOnlyTodo(!onlyTodo)}><i/>只看待办</button>
+        <div className="progress"><div className="caption">作业进度<span><b>{done}</b> / {total}</span></div>
+          <div className="meter">{Array.from({length:Math.min(24,total)||1},(_,i)=><i key={i} className={i<Math.round(done*Math.min(total,24)/(total||1))?'on':''}/>)}</div></div>
+        <button className="points" aria-label="总积分与得分规则" onClick={()=>setPanel({type:'points',title:'我的积分'})}>
+          {art('star')}<span><b>{pointsData?.total??'—'}</b> 分</span></button>
+        <button className="round" aria-label="刷新" onClick={()=>{fetchHW();fetchPoints();fetchVocabStats()}} disabled={isRefreshing}>{icon('refresh',22)}</button>
+      </header>
+      {fetchError && <p className="allclear" role="alert">作业加载失败，请刷新重试</p>}
+      <main>
+        <div className="stack subjects">
+          {!work.length && !fetchError && <section className="card allclear">{isRefreshing?'正在加载…':isTodaySelected?'今日暂无作业记录':'当日暂无作业记录'}</section>}
+          {groups.map(({subject,tasks,references})=><section className="card topic" key={subject}>
+            <div className="head">{subject==='语文'?art('book'):subject==='数学'?art('math'):<SubjectIcon subject={subject}/>}
+              <h2>{subject}</h2><div className="count"><b>{tasks.filter(t=>t.is_completed).length}</b> / {tasks.length} 已完成</div>
+              <button className="source" onClick={()=>setPanel({type:'source',title:subject+'老师的要求',rows:tasks.concat(references)})}>{icon('copy',17)}原文与附件{icon('chev',14)}</button>
+            </div>
+            {tasks.filter(visible).map(task)}
+            {!!tasks.length && !tasks.some(visible) && <p className="allclear">本学科作业已全部完成</p>}
+            {references.map(r=><div className="footrow" key={r.id}><span>{icon('list')}{r.content}</span>
+              <button onClick={()=>setPanel({type:'reference',title:r.content,rows:[r]})}>核对学号{icon('chev',16)}</button></div>)}
+          </section>)}
+        </div>
+        <aside className="stack aside">
+          <section className="card words">
+            {(!onlyTodo||!vocabDone) && <div className="daily">{art('deck','deck')}<h2>天天背单词</h2>
+              <p>{vocabDone?'已完成':!isTodaySelected?historicalStatus===null?'状态暂不可用':'未完成':vocabToday?
+                '抽查 '+vocabToday.reviewCount+' 个词'+(vocabToday.newCount?'，新词 '+vocabToday.newCount+' 个':''):'加载中…'}
+              {typeof streak==='number' && <span className="streak">连续打卡 {streak} 次</span>}</p>
+              {isTodaySelected && <a className="start" href="/words">{vocabDone?'再练一组':'开始学习'}{icon('chev',18)}</a>}</div>}
+            <a className="free" href="/wordbook">{icon('read',22)}必考单词本<small>自由学习</small>{icon('chev',18)}</a>
+          </section>
+          {!!notices.length && <section className="card notices"><div className="head">{art('horn')}<h2>老师通知</h2><span className="count">{pending?pending+' 条待确认':'全部已确认'}</span></div>
+            <div className="notegrid">{notices.filter(visible).map((r,i)=>{
+              const parent=r.submit_type==='relay'
+              return <article key={r.id} className="note">
+                <div className={'tag '+['','blue','lilac'][i%3]}>{icon('timer',16)}{r.task_meta?.when||r.subject}</div>
+                <h3>{r.content}</h3><p>{r.task_meta?.detail}</p>
+                {(filesOf(r).length>0||r.task_meta?.source) && <button className="notice-file" onClick={()=>setPanel({type:'source',title:r.content,rows:[r]})}>查看原文{icon('chev',14)}</button>}
+                <button disabled={!!saving} onClick={()=>confirmItem(r)} className={'ack'+(r.is_completed?' done':'')}>
+                  {icon(r.is_completed?'checkin':parent?'speaker':'check')}{r.is_completed?(parent?'已转告家长':'已知晓'):(parent?'我已转告':'我知道了')}</button>
+              </article>
+            })}{onlyTodo && !pending && <p className="allclear">通知都看过了</p>}</div>
+          </section>}
+        </aside>
+      </main>
+    </div>
+    {panel && <div className="dialog" onClick={e=>{if(e.target===e.currentTarget && panel.type!=='send')setPanel(null)}}>
+      <section className={'sheet '+(['print','preview','source'].includes(panel.type)?'big':'')} role="dialog" aria-modal="true" aria-label={panel.title}>
+        <div className="shead"><h2>{panel.title}</h2><button aria-label="关闭" className="round" onClick={()=>setPanel(null)}>{icon('close')}</button></div>
+        {panel.type==='dates' && <div className="date-grid">{last7Days.map((d,i)=><button key={d} className={'act '+(selectedDate===d?'send':'')} onClick={()=>{setSelectedDate(d);setPanel(null);setOnlyTodo(false)}}>
+          {i?bjDateObj(d).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric',weekday:'short'}):'今天'}</button>)}</div>}
+        {panel.type==='points' && <><p>总积分 {pointsData?.total??'—'} 分 · 昨日获得 {pointsData?.yesterday?.points??'—'} 分</p><p>{pointsData?.yesterday?.reason}</p>
+          <h3>{scoreGuide?.title}</h3>{scoreGuide?.rows.map(r=><div key={r.desc} className="row"><span>{r.icon} {r.desc}</span><b>{r.pts} 分</b></div>)}</>}
+        {panel.type==='source' && Array.from(new Set<string>(panelRows.map(r=>r.task_meta?.source||r.content))).map(s=><p key={s}>{s}</p>)}
+        {panel.type==='print' && <p>请逐份打印，完成后再拍照提交。</p>}
+        {panel.type==='reference' && <p>{panelRows[0].task_meta.detail}</p>}
+        {panel.type==='send'?<div className="check-form">
+          <p>{panelRows[0].task_meta?.detail}</p>
+          <CheckInButton id={panelRows[0].id} isCompleted={false} submitType={panelRows[0].submit_type} onComplete={checked}/>
+        </div>:fileRows(panelRows,panel.type==='print')}
+      </section>
+    </div>}
+  </div>
 }

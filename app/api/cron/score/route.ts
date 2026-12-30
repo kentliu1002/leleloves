@@ -1,3 +1,4 @@
+import { isWork } from '../../../../lib/task-view.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -170,10 +171,12 @@ async function scoreDay(yesterdayStr: string, holidays: Holiday[], workdays: str
       start: window.windowStart + 'T00:00:00+08:00',
       end:   window.windowEnd   + 'T23:59:59+08:00',
     }
-    const { data: hw } = await supabase
-      .from('homework').select('id, is_completed, completed_at')
+    const { data: rows, error } = await supabase
+      .from('homework').select('id, is_completed, completed_at, submit_type')
       .gte('created_at', bounds.start).lte('created_at', bounds.end)
 
+    if (error) throw error
+    const hw = rows?.filter(isWork)
     if (!hw || hw.length === 0)
       return { points: null, reason: `${window.label} 窗口内无作业，不记分` }
 
@@ -198,10 +201,12 @@ async function scoreDay(yesterdayStr: string, holidays: Holiday[], workdays: str
       start: yesterdayStr + 'T00:00:00+08:00',
       end:   yesterdayStr + 'T23:59:59+08:00',
     }
-    const { data: hw } = await supabase
-      .from('homework').select('id, is_completed, completed_at')
+    const { data: rows, error } = await supabase
+      .from('homework').select('id, is_completed, completed_at, submit_type')
       .gte('created_at', bounds.start).lte('created_at', bounds.end)
 
+    if (error) throw error
+    const hw = rows?.filter(isWork)
     if (!hw || hw.length === 0)
       return { points: null, reason: `${yesterdayStr} 正常上课日无作业，不记分` }
 
