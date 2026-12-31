@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react'
 import { getHomework } from '../lib/actions'
 import {art,icon,TaskSymbols} from './TaskArt'
-import {splitTasks} from '../lib/task-view.mjs'
+import {splitTasks,materialView} from '../lib/task-view.mjs'
 import './task-board.css'
 import SubjectIcon from './SubjectIcon'
 import { historicalVocabStatus } from '../lib/daily-vocab.mjs'
@@ -417,9 +417,11 @@ export default function ChildDashboard() {
     const offline=row.submit_type==='offline'
     const audio=row.submit_type==='audio'
     const complete=row.is_completed
-    const print=!audio && (!meta || ['suggest','print'].includes(row.submit_type))
-    const label=row.submit_type==='suggest'?'建议打印':row.submit_type==='print'?'需要打印':'线下完成'
-    const detail=[meta?.when,meta?.detail].filter(Boolean).join(' · ')
+    const linkedMaterial=meta?.links?.length && filesOf(row).some(f=>f.type!=='audio')
+    const print=linkedMaterial || (!audio && (!meta || ['suggest','print'].includes(row.submit_type)))
+    const kinds=[row.submit_type,...(meta?.links||[]).map(l=>l.kind)]
+    const label=kinds.includes('print')?'需要打印':kinds.includes('suggest')?'建议打印':'线下完成'
+    const detail=[meta?.when,meta?.detail,materialView(row)].filter(Boolean).join(' · ')
     const feedback=localFeedback[row.id] || row.ai_feedback
     const expanded=expandedFeedback.has(row.id)
     return <div className={'work '+(print?'print':'offline')+(complete?' checked':'')} key={row.id}>
@@ -512,7 +514,7 @@ export default function ChildDashboard() {
           {i?bjDateObj(d).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric',weekday:'short'}):'今天'}</button>)}</div>}
         {panel.type==='points' && <><p>总积分 {pointsData?.total??'—'} 分 · 昨日获得 {pointsData?.yesterday?.points??'—'} 分</p><p>{pointsData?.yesterday?.reason}</p>
           <h3>{scoreGuide?.title}</h3>{scoreGuide?.rows.map(r=><div key={r.desc} className="row"><span>{r.icon} {r.desc}</span><b>{r.pts} 分</b></div>)}</>}
-        {panel.type==='source' && Array.from(new Set<string>(panelRows.map(r=>r.task_meta?.source||r.content))).map(s=><p key={s}>{s}</p>)}
+        {panel.type==='source' && Array.from(new Set<string>(panelRows.flatMap(r=>[r.task_meta?.source||r.content,...(r.task_meta?.links||[]).map(l=>l.source||l.title)]))).map(s=><p key={s}>{s}</p>)}
         {panel.type==='print' && <p>请逐份打印，做完后回到作业列表确认完成。</p>}
         {panel.type==='reference' && <p>{panelRows[0].task_meta.detail}</p>}
         {panel.type==='confirm'?<>

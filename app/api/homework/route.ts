@@ -102,6 +102,14 @@ export async function POST(request: Request) {
       let rows
       try { rows = makeTasks(tasks, files, source, cnDate, fileHashes) }
       catch (e:any) { return NextResponse.json({error:e.message}, {status:400}) }
+      if (rows.some(row=>row.linkTo)) {
+        const {data,error} = await svc.rpc('publish_homework_links',{p_rows:rows})
+        if (error) {
+          if (error.code==='P0001') return NextResponse.json({error:'请重新选择同科作业，确保关联前后至少有一份材料。'}, {status:409})
+          throw error
+        }
+        return NextResponse.json({success:true,...data})
+      }
       const {error} = await svc.from('homework').insert(rows)
       if (error && error.code !== '23505') throw error
       return NextResponse.json({success:true,duplicate:!!error,subject:Array.from(new Set(rows.map(r=>r.subject))).join('、'),count:rows.length})
