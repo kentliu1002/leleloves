@@ -1,7 +1,7 @@
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
 import curriculum from '../../../../lib/semester-vocab.json'
 import { DAILY_NEW_WORD_LIMIT, DAILY_REVIEW_WORD_LIMIT, getSemesterGroup } from '../../../../lib/semester-vocab.mjs'
-import { dailyVocabProgress } from '../../../../lib/daily-vocab.mjs'
+import { dailyVocabProgress, requiredSession, newYearDates } from '../../../../lib/daily-vocab.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -22,9 +22,7 @@ export async function GET() {
   try {
     const today = bjToday()
 
-    const { data: existing, error: sessionError } = await supabase
-      .from('vocab_daily').select('*').eq('date', today).maybeSingle()
-    if (sessionError) throw sessionError
+    const existing = await requiredSession(supabase, today)
     let daily = existing
 
     let outsideSemester = false
@@ -58,7 +56,7 @@ export async function GET() {
 
     const { data: attempts, error: attemptsError } = await supabase
       .from('vocab_attempts').select('word_id,kind,correct,date')
-      .eq('date', today).eq('kind', 'review').eq('correct', true)
+      .eq('date', daily.date).eq('kind', 'review').eq('correct', true)
     if (attemptsError) throw attemptsError
     const { reviewPassed } = dailyVocabProgress(daily, attempts || [])
     // 抽查通过前不向页面返回新词，刷新后也按已记录的答题结果恢复。
@@ -74,6 +72,7 @@ export async function GET() {
       .from('points_log').select('id').eq('date', today).eq('source', 'vocab_extra')
     return NextResponse.json({
       date: today,
+      newYear: newYearDates.includes(today),
       newWords: newIds.map(id => wordMap.get(id)).filter(Boolean),
       reviewWords: reviewIds.map(id => wordMap.get(id)).filter(Boolean),
       reviewPassed,

@@ -1,3 +1,4 @@
+import { requiredSession } from '../../../../lib/daily-vocab.mjs'
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
 import { getSemesterGroup } from '../../../../lib/semester-vocab.mjs'
 import { NextResponse } from 'next/server'
@@ -30,8 +31,7 @@ async function guard(today: string): Promise<
   { ok: true; extraGroupsToday: number } |
   { ok: false; status: number; error: string; extraGroupsToday: number }
 > {
-  const { data: daily } = await supabase
-    .from('vocab_daily').select('completed_at').eq('date', today).single()
+  const daily = await requiredSession(supabase, today)
   if (!daily?.completed_at) {
     return { ok: false, status: 403, error: '请先完成今日硬性单词任务', extraGroupsToday: 0 }
   }

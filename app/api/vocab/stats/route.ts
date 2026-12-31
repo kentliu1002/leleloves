@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { vocabularyStreak } from '../../../../lib/daily-vocab.mjs'
+import { vocabularyStreak, newYearDates, vocabDates } from '../../../../lib/daily-vocab.mjs'
 import { dailyQuizAttempts, firstAnswers, readVocabRows } from '../../../../lib/semester-vocab.mjs'
 
 export const runtime = 'nodejs'
@@ -26,7 +26,10 @@ export async function GET() {
     const completedDates = sessions.filter(d => d.completed_at && d.date <= today).map(d => d.date)
     const streaks: Record<string, number> = {}
     for (let i = 0; i < 7; i++) {
-      streaks[dayAgo(i)] = vocabularyStreak(completedDates, dayAgo(i), i === 0, workdays)
+      const day = dayAgo(i)
+      // 回看假期中途的日期时，保留当时的连续次数，到截止日再判断是否中断。
+      const pending = i === 0 || (newYearDates.includes(day) && day !== newYearDates.at(-1))
+      streaks[day] = vocabularyStreak(completedDates, day, pending, workdays)
     }
 
     const masteredCount = new Set(all.filter(a => a.correct).map(a => a.word_id)).size
@@ -75,7 +78,8 @@ export async function GET() {
         }
       }
     })
-    const todayStatus = recentDays.find(d => d.date === today)
+    const todayStatus = recentDays.find(d => d.completed && vocabDates(today).includes(d.date))
+      || recentDays.find(d => d.date === today)
       || { newCount: 0, reviewCount: 0, completed: false }
 
     return NextResponse.json({

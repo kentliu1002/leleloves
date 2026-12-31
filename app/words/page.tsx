@@ -41,6 +41,7 @@ export default function WordsPage() {
   const [examples, setExamples] = useState<Record<number, { en: string, zh: string } | 'loading' | 'error'>>({})
 
   // 额外组（完成硬性任务后自愿继续，每组 +1 分，每天上限）
+  const [newYear, setNewYear] = useState(false)
   const [isExtra, setIsExtra] = useState(false)
   const [extraGroupsToday, setExtraGroupsToday] = useState(0)
   const [maxPerDay, setMaxPerDay] = useState(3)
@@ -52,6 +53,7 @@ export default function WordsPage() {
     const d = await response.json()
     if (!response.ok) throw new Error(d.error || '单词任务加载失败，请重试')
     if (d.warning) { setWarning(d.warning); setPhase('noTopics'); return }
+    setNewYear(!!d.newYear)
     setNewWords(d.newWords || [])
     setReviewWords(d.reviewWords || [])
     setIdx(0); setStudyIdx(0)
@@ -285,8 +287,8 @@ export default function WordsPage() {
       {phase === 'done' && (
         <div className="center notice-card">
           <div className="big-emoji">🎉</div>
-          <div className="notice-title">今日单词任务已完成</div>
-          <div className="notice-text">单词任务已完成；当天其他作业全部完成后计入 +1 积分。</div>
+          <div className="notice-title">{newYear ? '元旦假期单词任务已完成' : '今日单词任务已完成'}</div>
+          <div className="notice-text">{newYear ? '假期只需打卡一次。假期其他作业全部完成后加 1 分。' : '当天其他作业全部完成后加 1 分。'}</div>
           {extraGroupsToday > 0 && (
             <div className="notice-text">🎁 额外完成 {extraGroupsToday} 组，符合条件后计入 +{extraGroupsToday} 积分！</div>
           )}

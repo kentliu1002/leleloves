@@ -200,3 +200,60 @@ const undo=id=>homeworkPost(new Request('https://example.test/api/homework/compl
 assert.equal((await undo(100)).status,200)
 assert.equal(rows.homework.at(-1).is_completed,false)
 assert.equal((await undo(99)).status,400)
+
+// 强制使用北京时间跨年，防止测试只在元旦当天有效。
+const realNow = Date.now
+try {
+  Date.now = () => Date.parse('2027-01-03T12:00:00+08:00')
+  rows.vocab_daily = [{ ...session(),date:'2026-12-30',completed_at:'2026-12-30T08:00:00Z' },
+    { ...session(),date:'2026-12-31' },{ ...session(),date:'2027-01-01',completed_at:'2027-01-01T08:00:00Z' }]
+  rows.vocab_attempts = []
+  rows.points_log = [{id:1,date:'2027-01-01',source:'vocab_bonus',points:0}]
+  rows.homework = [{id:1,created_at:'2026-12-31T10:00:00+08:00',is_completed:false}]
+  assert.equal((await (await GET()).json()).completedToday,true)
+  assert.equal(rows.vocab_daily.length,3)
+  const holidayStats = await (await stats.GET()).json()
+  assert.equal(holidayStats.todayStatus.completed,true)
+  assert.equal(holidayStats.streaks['2027-01-03'],2)
+  assert.equal((await POST()).status,200)
+  assert.equal(rows.points_log.length,1)
+  assert.equal(rows.points_log[0].points,0)
+  assert.equal((await extraPost()).status,200)
+  assert.equal((await finish(1)).status,200)
+  assert.deepEqual(rows.points_log.map(x=>x.points),[1,1])
+  assert.equal((await POST()).status,200)
+  assert.equal(rows.points_log.length,2)
+  Date.now = () => Date.parse('2027-01-04T00:00:00+08:00')
+  assert.equal((await extraPost()).status,403)
+  assert.equal((await stats.GET()).status,200)
+  assert.equal((await (await stats.GET()).json()).todayStatus.completed,false)
+} finally { Date.now=realNow }
+
+// 四个可选打卡日均可从 20 接到 21，后续访问不能再生成必做任务或积分。
+for (const picked of ['2026-12-31','2027-01-01','2027-01-02','2027-01-03']) {
+  try {
+    Date.now = () => Date.parse(picked+'T12:00:00+08:00')
+    rows.vocab_daily = Array.from({length:20},(_,i)=>({
+      ...session(), date:new Date(Date.parse('2026-12-30')-i*86400000).toISOString().slice(0,10), completed_at:'done'
+    })).reverse()
+    rows.vocab_daily.push({...session(),date:picked,new_word_ids:[]})
+    rows.points_log=[]
+    rows.homework=[]
+    rows.vocab_attempts=[]
+    assert.equal((await (await stats.GET()).json()).streaks[picked],20)
+    assert.equal((await POST()).status,403)
+    rows.vocab_attempts=reviews.map(w=>({date:picked,word_id:w.id,kind:'review',correct:true}))
+    assert.equal((await POST()).status,200)
+    Date.now = () => Date.parse('2027-01-03T23:59:59+08:00')
+    const state=await (await GET()).json()
+    assert.ok(state.completedToday && state.newYear)
+    assert.equal((await POST()).status,200)
+    assert.equal(rows.points_log.length,1)
+    assert.equal(rows.points_log[0].date,picked)
+    assert.equal(rows.vocab_daily.length,21)
+    Date.now = () => Date.parse('2027-01-04T00:00:00+08:00')
+    const after=await (await stats.GET()).json()
+    assert.equal(after.streaks['2027-01-04'],21)
+    assert.equal(after.streaks['2026-12-31'],picked==='2026-12-31'?21:20)
+  } finally { Date.now=realNow }
+}

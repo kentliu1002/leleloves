@@ -6,7 +6,7 @@ import {art,icon,TaskSymbols} from './TaskArt'
 import {splitTasks} from '../lib/task-view.mjs'
 import './task-board.css'
 import SubjectIcon from './SubjectIcon'
-import { historicalVocabStatus } from '../lib/daily-vocab.mjs'
+import { historicalVocabStatus, newYearDates } from '../lib/daily-vocab.mjs'
 import { openPdfDirectlyForPrint } from '../lib/homework-pdf-print.mjs'
 
 // ── 积分数据类型 ──────────────────────────────────────────────────────────
@@ -352,6 +352,7 @@ export default function ChildDashboard() {
   const scoreGuide = getTodayScoreGuide()
 
   // 英语单词必做任务：只要是「今天」且有词可学（或已完成）就必做，无论当天有没有布置作业
+  const newYear = newYearDates.includes(selectedDate)
   const vocabToday = vocabStats?.todayStatus
   const historicalStatus = historicalVocabStatus(vocabHistory, selectedDate)
   const hasVocabTask = isTodaySelected
@@ -483,7 +484,7 @@ export default function ChildDashboard() {
         <aside className="stack aside">
           <section className="card words">
             {(!onlyTodo||!vocabDone) && <div className="daily">{art('deck','deck')}<h2>天天背单词</h2>
-              <p>{vocabDone?'已完成':!isTodaySelected?historicalStatus===null?'状态暂不可用':'未完成':vocabToday?
+              <p>{newYear ? (vocabDone ? '元旦假期已完成' : '元旦假期只需完成一次') : vocabDone?'已完成':!isTodaySelected?historicalStatus===null?'状态暂不可用':'未完成':vocabToday?
                 '抽查 '+vocabToday.reviewCount+' 个词'+(vocabToday.newCount?'，新词 '+vocabToday.newCount+' 个':''):'加载中…'}
               {typeof streak==='number' && <span className="streak">连续打卡 {streak} 次</span>}</p>
               {isTodaySelected && <a className="start" href="/words">{vocabDone?'再练一组':'开始学习'}{icon('chev',18)}</a>}</div>}

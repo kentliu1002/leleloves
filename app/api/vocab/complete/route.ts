@@ -1,5 +1,5 @@
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
-import { dailyVocabProgress } from '../../../../lib/daily-vocab.mjs'
+import { dailyVocabProgress, requiredSession } from '../../../../lib/daily-vocab.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -20,8 +20,7 @@ export async function POST() {
     const today = bjToday()
 
     // 标记 vocab_daily 完成（如果还没标记）
-    const { data: daily } = await supabase
-      .from('vocab_daily').select('*').eq('date', today).single()
+    const daily = await requiredSession(supabase, today)
     if (!daily) {
       return NextResponse.json({ error: '今日 session 不存在' }, { status: 404 })
     }
@@ -43,10 +42,10 @@ export async function POST() {
     // 先记录待发放积分，避免只完成单词时加分。
     const { data: existingPts } = await supabase
       .from('points_log').select('id')
-      .eq('date', today).eq('source', 'vocab_bonus').limit(1)
+      .eq('date', daily.date).eq('source', 'vocab_bonus').limit(1)
     if (!existingPts || existingPts.length === 0) {
       const { error } = await supabase.from('points_log').insert({
-        date: today,
+        date: daily.date,
         day_type: 'manual',
         points: 0,
         reason: '单词任务完成，等待其他作业完成后 +1',

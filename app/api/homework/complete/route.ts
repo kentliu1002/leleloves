@@ -1,3 +1,4 @@
+import { vocabDates } from '../../../../lib/daily-vocab.mjs'
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
       if (task.submit_type === 'offline') {
         const day = new Date(Date.parse(task.created_at)+8*3600000).toISOString().slice(0,10)
         const {data:credited,error} = await supabase.from('points_log').select('points')
-          .eq('date',day).in('source',['auto','vocab_bonus','vocab_extra'])
+          .in('date',vocabDates(day)).in('source',['auto','vocab_bonus','vocab_extra'])
         if (error || day !== new Date(Date.now()+8*3600000).toISOString().slice(0,10) ||
             credited?.some(row=>row.points>0))
           return NextResponse.json({error:'仅限当天尚未计分的作业撤销'}, {status:409})

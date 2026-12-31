@@ -96,3 +96,17 @@ assert.equal(vocabularyStreak([thursday], sunday), 0)
 assert.equal(vocabularyStreak([thursday, friday], monday, true), 2)
 assert.equal(vocabularyStreak([thursday, saturday, sunday, monday], monday), 4)
 console.log('Friday to Sunday vocabulary continuity tests passed')
+
+// 元旦按首页的假期作业周期算，假期内只需一次，1 月 4 日重新要求打卡。
+const holiday = ['2026-12-31','2027-01-01','2027-01-02','2027-01-03']
+const before = Array.from({length:20},(_,i)=>new Date(Date.parse('2026-12-30')-i*86400000).toISOString().slice(0,10))
+for (const day of holiday) {
+  assert.equal(vocabularyStreak(before, day, true),20)
+  assert.equal(vocabularyStreak([...before,day], '2027-01-03', true),21)
+  assert.equal(vocabularyStreak([...before,day], '2027-01-04', true),21)
+  assert.equal(vocabularyStreak([...before,day,'2027-01-04'], '2027-01-04'),22)
+}
+assert.equal(vocabularyStreak(before, '2027-01-04', true),0)
+assert.equal(vocabularyStreak([...before,'2027-01-03'], '2027-01-01', true),20)
+assert.equal(historicalVocabStatus([{date:'2027-01-01',completed:true}], '2027-01-02'),true)
+assert.equal(historicalVocabStatus([{date:'2027-01-01',completed:true}], '2027-01-04'),false)
