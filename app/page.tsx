@@ -516,7 +516,7 @@ export default function ChildDashboard() {
         {panel.type==='print' && <p>请逐份打印，做完后回到作业列表确认完成。</p>}
         {panel.type==='reference' && <p>{panelRows[0].task_meta.detail}</p>}
         {panel.type==='confirm'?<>
-          <p>{panelRows[0].subject} · {panelRows[0].content}</p>
+          <p className="confirm-task">{panelRows[0].subject && <span>{panelRows[0].subject} · </span>}{panelRows[0].content}</p>
           <div className="bottom">
             <button className="act" disabled={!!saving} onClick={()=>setPanel(null)}>取消</button>
             <button className="act send" disabled={!!saving} onClick={()=>confirmItem(panelRows[0])}>

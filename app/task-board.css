@@ -91,6 +91,8 @@
 .student-board .shead{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:13px}
 .student-board .sheet h3{font-size:19px;margin:16px 0 6px}
 .student-board .sheet p{line-height:1.7;margin-top:7px;font-size:17px;color:#d3e3ff}
+.student-board .sheet p.confirm-task{margin:24px 0 30px;text-align:center;text-wrap:balance;font-size:clamp(21px,3vw,25px);font-weight:700;line-height:1.5;color:#fff}
+.student-board .confirm-task span{color:var(--gold)}
 .student-board .sheet img{display:block;width:100%;border-radius:10px;margin:14px 0}
 .student-board .sheet .bottom{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
 .student-board .sheet .act{min-width:110px}
