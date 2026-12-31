@@ -204,6 +204,7 @@
 .student-board .top>.round{display:none}
 .student-board .deck{width:95px;top:26px}
 .student-board .act{padding-inline:8px;min-width:73px}
+.student-board .work.print .todo{max-width:100%;flex-wrap:wrap;justify-content:flex-end}
 .student-board .todo{gap:6px}
 .student-board .head .count{font-size:13px}
 .student-board .source{font-size:13px}
@@ -338,7 +339,7 @@
 .student-board .check-form button{padding:10px 14px;font-weight:700}
 .student-board .sheet .check-form img{margin:0}
 .student-board .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
-.student-board .work .done,.student-board .ack.done{cursor:pointer}
+.student-board .work button.done,.student-board .ack.done{cursor:pointer}
 .student-board .descr audio{width:100%}
 .student-board .work .descr .original{display:-webkit-box;white-space:pre-wrap;text-align:left}
 

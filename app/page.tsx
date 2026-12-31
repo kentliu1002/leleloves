@@ -1,7 +1,6 @@
 'use client'
 import React, { useState, useEffect } from 'react'
 import { getHomework } from '../lib/actions'
-import CheckInButton from './CheckInButton'
 import {art,icon,TaskSymbols} from './TaskArt'
 import {splitTasks} from '../lib/task-view.mjs'
 import './task-board.css'
@@ -119,11 +118,11 @@ export default function ChildDashboard() {
   }, [])
 
   useEffect(() => {
-    if (!panel || panel.type === 'send') return
+    if (!panel || saving) return
     const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setPanel(null) }
     window.addEventListener('keydown',close)
     return () => window.removeEventListener('keydown',close)
-  },[panel])
+  },[panel,saving])
 
   const hasPendingImageTitle = allHomework.some(item => item.content === '图片作业（标题识别中）')
   useEffect(() => {
@@ -387,7 +386,7 @@ export default function ChildDashboard() {
     setSaving(row.id)
     try {
       const res=await fetch('/api/homework/complete',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:row.id,undo:!!row.is_completed})})
+        body:JSON.stringify({id:row.id,undo:!!row.is_completed,confirmed:panel?.type==='confirm'})})
       const result=await res.json()
       if(!res.ok || !result.success)throw Error(result.error || '操作失败，请重试')
       checked(row.id,!row.is_completed)
@@ -419,8 +418,7 @@ export default function ChildDashboard() {
     const audio=row.submit_type==='audio'
     const complete=row.is_completed
     const print=!audio && (!meta || ['suggest','print'].includes(row.submit_type))
-    const label=offline?'线下完成':audio?'录音提交':row.submit_type==='suggest'?'建议打印':row.submit_type==='print'?'需要打印':'拍照提交'
-    const verb=/订正/.test(row.content)&&!row.content.includes('检查')?'我订正了':/检查/.test(row.content)?'我检查了':/^读|朗读|阅读/.test(row.content)?'我读完了':/习作|作文/.test(row.content)?'我写完了':/^复习/.test(row.content)?'我复习了':'我完成了'
+    const label=row.submit_type==='suggest'?'建议打印':row.submit_type==='print'?'需要打印':'线下完成'
     const detail=[meta?.when,meta?.detail].filter(Boolean).join(' · ')
     const feedback=localFeedback[row.id] || row.ai_feedback
     const expanded=expandedFeedback.has(row.id)
@@ -431,7 +429,7 @@ export default function ChildDashboard() {
         <p><strong>{label}</strong>{detail && <><i className="sep"/>{detail}</>}</p>
         {filesOf(row).filter(f=>f.type==='audio').map(f=><audio key={f.url} controls src={f.url}/>)}
         {!print && filesOf(row).some(f=>f.type!=='audio') && <button className="source-file" onClick={()=>attachments(row)}>{icon('eye')}查看附件</button>}
-        {complete && !offline && !audio && (feedback && feedback!=='__PROCESSING__' ? <>
+        {complete && !offline && !audio && (row.proof_image || feedback) && (feedback && feedback!=='__PROCESSING__' ? <>
           <button className="feedback-toggle" onClick={()=>setExpandedFeedback(prev=>{
             const s=new Set(prev)
             if(expanded)s.delete(row.id)
@@ -444,11 +442,11 @@ export default function ChildDashboard() {
       <div className="todo">
         {print && <><button className="act" onClick={()=>attachments(row)}>{icon('eye')}预览</button>
         <button className="act printbtn" onClick={()=>attachments(row,true)}>{icon('printer')}打印</button></>}
-        {offline ? <button className={'act wide '+(complete?'done':'confirm')} disabled={!!saving} onClick={()=>confirmItem(row)}>
-          {icon(complete?'checkin':'circle')}{saving===row.id?'保存中':complete?'已完成':verb}</button>
-        : complete ? <span className="act done">{icon('checkin')}已提交</span> :
-        <button className={'act send '+(print?'':'wide')} onClick={()=>setPanel({type:'send',title:row.content,rows:[row]})}>
-          {!audio && icon('camera')}{print?'提交':label}</button>}
+        {complete && !offline ? <span className="act done">{icon('checkin')}已完成</span> :
+          <button className={'act wide '+(complete?'done':'confirm')} disabled={!!saving}
+            onClick={()=>complete ? confirmItem(row) : setPanel({type:'confirm',title:'这项作业完成了吗？',rows:[row]})}>
+            {icon(complete?'checkin':'circle')}{complete?'已完成':'是否完成'}
+          </button>}
       </div>
     </div>
   }
@@ -507,20 +505,25 @@ export default function ChildDashboard() {
         </aside>
       </main>
     </div>
-    {panel && <div className="dialog" onClick={e=>{if(e.target===e.currentTarget && panel.type!=='send')setPanel(null)}}>
+    {panel && <div className="dialog" onClick={e=>{if(e.target===e.currentTarget && !saving)setPanel(null)}}>
       <section className={'sheet '+(['print','preview','source'].includes(panel.type)?'big':'')} role="dialog" aria-modal="true" aria-label={panel.title}>
-        <div className="shead"><h2>{panel.title}</h2><button aria-label="关闭" className="round" onClick={()=>setPanel(null)}>{icon('close')}</button></div>
+        <div className="shead"><h2>{panel.title}</h2><button aria-label="关闭" className="round" disabled={!!saving} onClick={()=>setPanel(null)}>{icon('close')}</button></div>
         {panel.type==='dates' && <div className="date-grid">{last7Days.map((d,i)=><button key={d} className={'act '+(selectedDate===d?'send':'')} onClick={()=>{setSelectedDate(d);setPanel(null);setOnlyTodo(false)}}>
           {i?bjDateObj(d).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric',weekday:'short'}):'今天'}</button>)}</div>}
         {panel.type==='points' && <><p>总积分 {pointsData?.total??'—'} 分 · 昨日获得 {pointsData?.yesterday?.points??'—'} 分</p><p>{pointsData?.yesterday?.reason}</p>
           <h3>{scoreGuide?.title}</h3>{scoreGuide?.rows.map(r=><div key={r.desc} className="row"><span>{r.icon} {r.desc}</span><b>{r.pts} 分</b></div>)}</>}
         {panel.type==='source' && Array.from(new Set<string>(panelRows.map(r=>r.task_meta?.source||r.content))).map(s=><p key={s}>{s}</p>)}
-        {panel.type==='print' && <p>请逐份打印，完成后再拍照提交。</p>}
+        {panel.type==='print' && <p>请逐份打印，做完后回到作业列表确认完成。</p>}
         {panel.type==='reference' && <p>{panelRows[0].task_meta.detail}</p>}
-        {panel.type==='send'?<div className="check-form">
-          <p>{panelRows[0].task_meta?.detail}</p>
-          <CheckInButton id={panelRows[0].id} isCompleted={false} submitType={panelRows[0].submit_type} onComplete={checked}/>
-        </div>:fileRows(panelRows,panel.type==='print')}
+        {panel.type==='confirm'?<>
+          <p>{panelRows[0].subject} · {panelRows[0].content}</p>
+          <div className="bottom">
+            <button className="act" disabled={!!saving} onClick={()=>setPanel(null)}>取消</button>
+            <button className="act send" disabled={!!saving} onClick={()=>confirmItem(panelRows[0])}>
+              {icon('check')}{saving?'保存中…':'确认完成'}
+            </button>
+          </div>
+        </>:fileRows(panelRows,panel.type==='print')}
       </section>
     </div>}
   </div>

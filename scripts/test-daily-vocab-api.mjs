@@ -189,7 +189,7 @@ assert.equal(report.reviewFirstAcc, 25)
 assert.equal(report.streaks[date], 1)
 assert.ok(!JSON.stringify(report).includes(wrong.token))
 console.log('daily vocabulary reporting, historical compatibility and paging tests passed')
-const finish = id=> homeworkPost(new Request('https://example.test/api/homework/complete',{method:'POST',body:JSON.stringify({id})}))
+const finish = (id, fields={})=> homeworkPost(new Request('https://example.test/api/homework/complete',{method:'POST',body:JSON.stringify({id,...fields})}))
 rows.homework.push({id:99,submit_type:'print',task_meta:{},is_completed:false,created_at:date})
 assert.equal((await finish(99)).status,400)
 assert.equal(rows.homework.at(-1).is_completed,false)
@@ -200,6 +200,23 @@ const undo=id=>homeworkPost(new Request('https://example.test/api/homework/compl
 assert.equal((await undo(100)).status,200)
 assert.equal(rows.homework.at(-1).is_completed,false)
 assert.equal((await undo(99)).status,400)
+
+// 学生明确确认后，各种作业均可无附件打卡，重复点击不改变完成时间。
+for (const kind of ['photo','audio','print','suggest','offline']) {
+  const row = {id:kind,submit_type:kind,task_meta:{},is_completed:false,created_at:date}
+  rows.homework.push(row)
+  assert.equal((await finish(kind,{confirmed:true})).status,200,kind)
+  assert.equal(row.is_completed,true)
+  assert.ok(row.completed_at)
+  assert.ok(!row.proof_image)
+  const completedAt = row.completed_at
+  assert.equal((await finish(kind,{confirmed:true})).status,200)
+  assert.equal(row.completed_at,completedAt)
+}
+rows.homework.push({id:'ref',submit_type:'reference',is_completed:false})
+assert.equal((await finish('ref',{confirmed:true})).status,400)
+assert.equal((await finish(99,{confirmed:true,proof_urls:['https://example.test/invalid']})).status,400)
+assert.equal(rows.homework.find(r=>r.id===99).is_completed,false)
 
 // 强制使用北京时间跨年，防止测试只在元旦当天有效。
 rows.holidays = [{name:'元旦',start_date:'2027-01-01',end_date:'2027-01-03'}]

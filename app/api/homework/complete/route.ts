@@ -14,8 +14,7 @@ const supabase = createClient(
 
 export async function POST(request: Request) {
   try {
-    // 改为接收 JSON：{ id, proof_urls: [...] }
-    // 图片由浏览器直接传到 Supabase Storage，绕开 Vercel 4.5MB 请求体限制
+    // 学生可直接确认完成，兼容已有的附件提交。
     const body = await request.json()
     const id = body.id as string
     const proofUrls = (body.proof_urls as string[]) || []
@@ -47,7 +46,8 @@ export async function POST(request: Request) {
     }
     if (task.is_completed) return NextResponse.json({success:true})
     if (task.submit_type === 'reference' || !Array.isArray(proofUrls) ||
-        (simple && proofUrls.length) || (!simple && task.task_meta && !proofUrls.length) ||
+        (simple && proofUrls.length) ||
+        (!simple && task.task_meta && !proofUrls.length && body.confirmed !== true) ||
         proofUrls.some(url=>typeof url !== 'string' || !url.startsWith(process.env.NEXT_PUBLIC_SUPABASE_URL+'/storage/v1/object/public/attachments/'))) {
       return NextResponse.json({error:'请按本项要求提交作业'}, {status:400})
     }
