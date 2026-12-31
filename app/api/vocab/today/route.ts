@@ -1,7 +1,7 @@
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
 import curriculum from '../../../../lib/semester-vocab.json'
 import { DAILY_NEW_WORD_LIMIT, DAILY_REVIEW_WORD_LIMIT, getSemesterGroup } from '../../../../lib/semester-vocab.mjs'
-import { dailyVocabProgress, requiredSession, newYearDates } from '../../../../lib/daily-vocab.mjs'
+import { dailyVocabProgress, requiredSession } from '../../../../lib/daily-vocab.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -22,7 +22,7 @@ export async function GET() {
   try {
     const today = bjToday()
 
-    const existing = await requiredSession(supabase, today)
+    const { daily: existing, dates, holidayLabel } = await requiredSession(supabase, today)
     let daily = existing
 
     let outsideSemester = false
@@ -67,12 +67,12 @@ export async function GET() {
       .from('vocabulary').select('*').in('id', allIds.length > 0 ? allIds : [-1])
     if (wordsError) throw wordsError
     const wordMap = new Map((words || []).map(w => [w.id, w]))
-    if (daily.completed_at) await releaseVocabPoints(supabase, today)
+    if (daily.completed_at) await releaseVocabPoints(supabase, dates)
     const { data: extraLogs } = await supabase
       .from('points_log').select('id').eq('date', today).eq('source', 'vocab_extra')
     return NextResponse.json({
       date: today,
-      newYear: newYearDates.includes(today),
+      holidayLabel,
       newWords: newIds.map(id => wordMap.get(id)).filter(Boolean),
       reviewWords: reviewIds.map(id => wordMap.get(id)).filter(Boolean),
       reviewPassed,

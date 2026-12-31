@@ -20,7 +20,7 @@ export async function POST() {
     const today = bjToday()
 
     // 标记 vocab_daily 完成（如果还没标记）
-    const daily = await requiredSession(supabase, today)
+    const { daily, dates } = await requiredSession(supabase, today)
     if (!daily) {
       return NextResponse.json({ error: '今日 session 不存在' }, { status: 404 })
     }
@@ -40,9 +40,10 @@ export async function POST() {
     }
 
     // 先记录待发放积分，避免只完成单词时加分。
-    const { data: existingPts } = await supabase
+    const { data: existingPts, error: pointsError } = await supabase
       .from('points_log').select('id')
-      .eq('date', daily.date).eq('source', 'vocab_bonus').limit(1)
+      .in('date', dates).eq('source', 'vocab_bonus').limit(1)
+    if (pointsError) throw pointsError
     if (!existingPts || existingPts.length === 0) {
       const { error } = await supabase.from('points_log').insert({
         date: daily.date,
@@ -55,7 +56,7 @@ export async function POST() {
       if (error) throw error
     }
 
-    const pointsAwarded = await releaseVocabPoints(supabase, today)
+    const pointsAwarded = await releaseVocabPoints(supabase, dates)
     return NextResponse.json({ success: true, pointsAwarded })
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 })

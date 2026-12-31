@@ -11,7 +11,7 @@ const date = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
 const reviews = Array.from({ length: 10 }, (_, index) => ({ id: index + 1, word: `old${index + 1}`, topic: '2026秋课本' }))
 const newWords = [11, 12, 13, 14, 15].map(id => ({ id, word: `new${id}`, topic: '2026秋课本' }))
 const session = () => ({ date, review_word_ids: reviews.map(w => w.id), new_word_ids: newWords.map(w => w.id), completed_at: null })
-const rows = { vocab_daily: [], vocab_attempts: [], vocabulary: [...reviews, ...newWords], points_log: [], homework: [{ id: 1, created_at: `${date}T09:00:00+08:00`, is_completed: true }] }
+const rows = { holidays: [], recurring_homework: [], workday_overrides: [], vocab_daily: [], vocab_attempts: [], vocabulary: [...reviews, ...newWords], points_log: [], homework: [{ id: 1, created_at: `${date}T09:00:00+08:00`, is_completed: true }] }
 let groupSelections = 0
 const db = {
   from(table) {
@@ -202,6 +202,7 @@ assert.equal(rows.homework.at(-1).is_completed,false)
 assert.equal((await undo(99)).status,400)
 
 // 强制使用北京时间跨年，防止测试只在元旦当天有效。
+rows.holidays = [{name:'元旦',start_date:'2027-01-01',end_date:'2027-01-03'}]
 const realNow = Date.now
 try {
   Date.now = () => Date.parse('2027-01-03T12:00:00+08:00')
@@ -246,7 +247,7 @@ for (const picked of ['2026-12-31','2027-01-01','2027-01-02','2027-01-03']) {
     assert.equal((await POST()).status,200)
     Date.now = () => Date.parse('2027-01-03T23:59:59+08:00')
     const state=await (await GET()).json()
-    assert.ok(state.completedToday && state.newYear)
+    assert.ok(state.completedToday && state.holidayLabel==='元旦假期')
     assert.equal((await POST()).status,200)
     assert.equal(rows.points_log.length,1)
     assert.equal(rows.points_log[0].date,picked)
@@ -257,3 +258,25 @@ for (const picked of ['2026-12-31','2027-01-01','2027-01-02','2027-01-03']) {
     assert.equal(after.streaks['2026-12-31'],picked==='2026-12-31'?21:20)
   } finally { Date.now=realNow }
 }
+
+// 自动读取其他节日，跨日复用同一次打卡，寒暑假固定作业优先。
+try {
+  Date.now = () => Date.parse('2027-05-05T12:00:00+08:00')
+  rows.holidays = [{name:'劳动节',start_date:'2027-05-01',end_date:'2027-05-05',source:'government'}]
+  rows.vocab_daily = [{...session(),date:'2027-04-30',completed_at:'done'}]
+  rows.homework = [{id:1,created_at:'2027-05-04T10:00:00+08:00',is_completed:true}]
+  rows.points_log = []
+  const task = await (await GET()).json()
+  assert.equal(task.holidayLabel,'劳动节假期')
+  assert.equal(task.completedToday,true)
+  assert.equal((await POST()).status,200)
+  assert.equal((await POST()).status,200)
+  assert.deepEqual(rows.points_log.map(x=>[x.date,x.points]),[['2027-04-30',1]])
+  const result = await (await stats.GET()).json()
+  assert.equal(result.streaks['2027-05-05'],1)
+  assert.equal(result.holidays['2027-05-02'].completed,true)
+  assert.equal(result.recentDays.length,1)
+  rows.recurring_homework = [{name:'寒假',start_date:'2027-04-29',end_date:'2027-05-06',enabled:true}]
+  assert.equal((await (await stats.GET()).json()).todayStatus.completed,false)
+  assert.equal((await extraPost()).status,403)
+} finally { Date.now=realNow }

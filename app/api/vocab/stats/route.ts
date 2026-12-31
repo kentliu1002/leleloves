@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { vocabularyStreak, newYearDates, vocabDates } from '../../../../lib/daily-vocab.mjs'
+import { vocabularyStreak, loadVocabCalendar } from '../../../../lib/daily-vocab.mjs'
 import { dailyQuizAttempts, firstAnswers, readVocabRows } from '../../../../lib/semester-vocab.mjs'
 
 export const runtime = 'nodejs'
@@ -16,20 +16,23 @@ export async function GET() {
     const now = Date.now() + 8 * 3600_000
     const dayAgo = (n: number) => new Date(now - n * 86400_000).toISOString().slice(0, 10)
     const today = dayAgo(0)
-    const [all, sessions, overrides] = await Promise.all([
+    const [all, sessions, calendar] = await Promise.all([
       readVocabRows(supabase, 'vocab_attempts', 'id,date,word_id,kind,created_at,correct,review_action'),
       readVocabRows(supabase, 'vocab_daily', 'date,new_word_ids,review_word_ids,completed_at'),
-      supabase.from('workday_overrides').select('date')
+      loadVocabCalendar(supabase)
     ])
-    if (overrides.error) throw overrides.error
-    const workdays = (overrides.data || []).map(row => row.date)
+    const holidays: Record<string, { label: string, completed: boolean }> = {}
     const completedDates = sessions.filter(d => d.completed_at && d.date <= today).map(d => d.date)
     const streaks: Record<string, number> = {}
     for (let i = 0; i < 7; i++) {
       const day = dayAgo(i)
+      const period = calendar.holidays.get(day)
+      if (period) {
+        holidays[day] = { label: period.label, completed: period.dates.some(d => completedDates.includes(d)) }
+      }
       // 回看假期中途的日期时，保留当时的连续次数，到截止日再判断是否中断。
-      const pending = i === 0 || (newYearDates.includes(day) && day !== newYearDates.at(-1))
-      streaks[day] = vocabularyStreak(completedDates, day, pending, workdays)
+      const pending = i === 0 || (period && day !== period.dates.at(-1))
+      streaks[day] = vocabularyStreak(completedDates, day, pending, calendar.workdays, calendar.holidays)
     }
 
     const masteredCount = new Set(all.filter(a => a.correct).map(a => a.word_id)).size
@@ -78,7 +81,8 @@ export async function GET() {
         }
       }
     })
-    const todayStatus = recentDays.find(d => d.completed && vocabDates(today).includes(d.date))
+    const dates = calendar.holidays.get(today)?.dates || [today]
+    const todayStatus = recentDays.find(d => d.completed && dates.includes(d.date))
       || recentDays.find(d => d.date === today)
       || { newCount: 0, reviewCount: 0, completed: false }
 
@@ -90,6 +94,7 @@ export async function GET() {
       reviewFirstTotal: reviewFirst.length,
       newFirstTotal: newFirst.length,
       recentDays,
+      holidays,
       streaks,
       todayStatus
     })

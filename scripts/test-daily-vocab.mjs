@@ -55,7 +55,7 @@ assert.equal(historicalVocabStatus(history, '2026-10-31'), false)
 assert.equal(historicalVocabStatus(null, '2026-11-02'), null)
 console.log('historical vocabulary completion tests passed')
 
-const { vocabularyStreak } = await import('../lib/daily-vocab.mjs')
+const { vocabularyStreak, buildVocabCalendar } = await import('../lib/daily-vocab.mjs')
 const completed = ['2026-11-03', '2026-11-02', '2026-11-01', '2026-10-30']
 assert.equal(vocabularyStreak(completed, '2026-11-03', true), 4)
 assert.equal(vocabularyStreak(completed.slice(1), '2026-11-03', true), 3)
@@ -100,13 +100,40 @@ console.log('Friday to Sunday vocabulary continuity tests passed')
 // 元旦按首页的假期作业周期算，假期内只需一次，1 月 4 日重新要求打卡。
 const holiday = ['2026-12-31','2027-01-01','2027-01-02','2027-01-03']
 const before = Array.from({length:20},(_,i)=>new Date(Date.parse('2026-12-30')-i*86400000).toISOString().slice(0,10))
+const { holidays, workdays } = buildVocabCalendar([
+  {name:'元旦',start_date:'2027-01-01',end_date:'2027-01-03'},
+  {name:'春节',start_date:'2027-02-05',end_date:'2027-02-13'},
+  {name:'清明节',start_date:'2027-04-03',end_date:'2027-04-05'},
+  {name:'端午节',start_date:'2027-06-09',end_date:'2027-06-09'},
+  {name:'暑假',start_date:'2027-07-01',end_date:'2027-08-31'},
+  {name:'秋假',start_date:'2027-09-01',end_date:'2027-09-03'},
+  {name:'停用',start_date:'2027-09-13',end_date:'2027-09-14',is_disabled:true},
+  {name:'国庆节',start_date:'2027-10-01',end_date:'2027-10-07'}
+], [{date:'2027-09-30'},{date:'2027-04-04',is_disabled:true}],
+[{name:'2027寒假',start_date:'2027-01-25',end_date:'2027-02-15'}])
+const streak = (days,date,pending=false) => vocabularyStreak(days,date,pending,workdays,holidays)
 for (const day of holiday) {
-  assert.equal(vocabularyStreak(before, day, true),20)
-  assert.equal(vocabularyStreak([...before,day], '2027-01-03', true),21)
-  assert.equal(vocabularyStreak([...before,day], '2027-01-04', true),21)
-  assert.equal(vocabularyStreak([...before,day,'2027-01-04'], '2027-01-04'),22)
+  assert.equal(streak(before, day, true),20)
+  assert.equal(streak([...before,day], '2027-01-03', true),21)
+  assert.equal(streak([...before,day], '2027-01-04', true),21)
+  assert.equal(streak([...before,day,'2027-01-04'], '2027-01-04'),22)
 }
-assert.equal(vocabularyStreak(before, '2027-01-04', true),0)
-assert.equal(vocabularyStreak([...before,'2027-01-03'], '2027-01-01', true),20)
-assert.equal(historicalVocabStatus([{date:'2027-01-01',completed:true}], '2027-01-02'),true)
-assert.equal(historicalVocabStatus([{date:'2027-01-01',completed:true}], '2027-01-04'),false)
+assert.equal(streak(before, '2027-01-04', true),0)
+assert.equal(streak([...before,'2027-01-03'], '2027-01-01', true),20)
+assert.deepEqual(holidays.get('2027-01-01').dates,holiday)
+for (const day of ['2027-02-06','2027-07-12','2027-08-31','2027-09-14','2027-09-30']) {
+  assert.equal(holidays.has(day),false)
+}
+assert.equal(holidays.get('2027-09-01').label,'秋假')
+assert.equal(holidays.get('2027-10-07').dates.length,7)
+assert.deepEqual(holidays.get('2027-06-09').dates,['2027-06-08','2027-06-09'])
+assert.equal(streak(['2027-04-01'],'2027-04-05',true),1)
+assert.equal(streak(['2027-04-01'],'2027-04-06',true),0)
+assert.equal(streak(['2027-04-01','2027-04-03','2027-04-06'],'2027-04-06'),3)
+assert.equal(streak(['2027-06-07','2027-06-09'],'2027-06-10',true),2)
+assert.equal(streak(['2027-07-05','2027-07-07'],'2027-07-07'),1)
+// 秋假在周五结束，连续打卡不再额外要求周六、周日补一次。
+assert.equal(streak(['2027-09-03','2027-09-06'],'2027-09-06'),2)
+assert.equal(streak(['2027-09-01','2027-09-05','2027-09-06'],'2027-09-06'),3)
+assert.equal(streak(['2027-09-05','2027-09-06'],'2027-09-06'),2)
+console.log('short holiday and school vacation tests passed')

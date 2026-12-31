@@ -1,4 +1,4 @@
-import { vocabDates } from '../../../../lib/daily-vocab.mjs'
+import { vocabPeriod } from '../../../../lib/daily-vocab.mjs'
 import { releaseVocabPoints } from '../../../../lib/vocab-points.mjs'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -34,8 +34,9 @@ export async function POST(request: Request) {
       if (!simple) return NextResponse.json({error:'不能撤销已提交的附件'}, {status:400})
       if (task.submit_type === 'offline') {
         const day = new Date(Date.parse(task.created_at)+8*3600000).toISOString().slice(0,10)
+        const { dates } = await vocabPeriod(supabase, day)
         const {data:credited,error} = await supabase.from('points_log').select('points')
-          .in('date',vocabDates(day)).in('source',['auto','vocab_bonus','vocab_extra'])
+          .in('date',dates).in('source',['auto','vocab_bonus','vocab_extra'])
         if (error || day !== new Date(Date.now()+8*3600000).toISOString().slice(0,10) ||
             credited?.some(row=>row.points>0))
           return NextResponse.json({error:'仅限当天尚未计分的作业撤销'}, {status:409})
@@ -71,8 +72,10 @@ export async function POST(request: Request) {
     if (['notice','relay'].includes(task.submit_type)) return NextResponse.json({success:true})
     // 补发该作业所属日期等待中的单词积分。
     const homeworkDate = new Date(new Date(data[0].created_at).getTime() + 8 * 3600_000).toISOString().slice(0, 10)
-    try { await releaseVocabPoints(supabase, homeworkDate) }
-    catch (error: any) { console.error('[complete-api] vocabulary points:', error.message) }
+    try {
+      const { dates } = await vocabPeriod(supabase, homeworkDate)
+      await releaseVocabPoints(supabase, dates)
+    } catch (error: any) { console.error('[complete-api] vocabulary points:', error.message) }
 
     // 打卡成功后自动后台触发 AI 分析（仅当有照片）。
     // waitUntil 保证响应返回后后台任务继续执行不被回收。

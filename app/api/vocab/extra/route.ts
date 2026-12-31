@@ -28,10 +28,10 @@ async function countExtraToday(today: string): Promise<number> {
 
 // 校验是否可以开/记额外组：硬性必须已完成；返回 { ok, status, extraGroupsToday }
 async function guard(today: string): Promise<
-  { ok: true; extraGroupsToday: number } |
+  { ok: true; extraGroupsToday: number; dates: string[] } |
   { ok: false; status: number; error: string; extraGroupsToday: number }
 > {
-  const daily = await requiredSession(supabase, today)
+  const { daily, dates } = await requiredSession(supabase, today)
   if (!daily?.completed_at) {
     return { ok: false, status: 403, error: '请先完成今日硬性单词任务', extraGroupsToday: 0 }
   }
@@ -39,7 +39,7 @@ async function guard(today: string): Promise<
   if (extraGroupsToday >= MAX_EXTRA_PER_DAY) {
     return { ok: false, status: 429, error: '今日额外组已达上限', extraGroupsToday }
   }
-  return { ok: true, extraGroupsToday }
+  return { ok: true, extraGroupsToday, dates }
 }
 
 // GET：仅从本学期已开放词中选取新词和复习词，共最多 10 个
@@ -88,7 +88,7 @@ export async function POST() {
       homework_ids: []
     })
     if (error) throw error
-    const pointsAwarded = await releaseVocabPoints(supabase, today)
+    const pointsAwarded = await releaseVocabPoints(supabase, g.dates)
 
     return NextResponse.json({
       pointsAwarded,
