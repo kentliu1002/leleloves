@@ -94,7 +94,7 @@
 .student-board .sheet p.confirm-task{margin:24px 0 30px;text-align:center;text-wrap:balance;font-size:clamp(21px,3vw,25px);font-weight:700;line-height:1.5;color:#fff}
 .student-board .confirm-task span{color:var(--gold)}
 .student-board .sheet img{display:block;width:100%;border-radius:10px;margin:14px 0}
-.student-board .sheet .bottom{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
+.student-board .sheet .bottom{display:flex;justify-content:center;gap:10px;margin-top:24px}
 .student-board .sheet .act{min-width:110px}
 .student-board .sheet h2{font-size:22px}
 .student-board .sheet .help{font-size:15px;color:#adc6f6}
