@@ -276,6 +276,9 @@
 .student-board .rocket{width:76px}
 .student-board .filter i{width:39px}
 .student-board .filter[aria-checked=true] i:after{left:17px}}
+@media(min-width:701px) and (max-width:815px){
+.student-board .date{gap:4px;font-size:15px;white-space:nowrap}
+.student-board .progress{width:19vw;margin-right:0}}
 @media(max-width:765px){
 .student-board .filter{margin-right:0}
 .student-board .top{gap:8px}
@@ -283,7 +286,8 @@
 .student-board .progress{margin-right:4px}}
 @media(max-width:700px){
 .student-board .top{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px}
-.student-board .progress{grid-column:1/3;order:5}
+.student-board .progress{grid-column:1/3;order:5;width:100%;margin-right:0}
+.student-board .caption{white-space:nowrap}
 .student-board .filter{grid-column:3/-1;justify-self:end;order:6;font-size:14px;min-height:36px}
 .student-board .top{padding-bottom:12px}
 .student-board .points{grid-column:3/4}
@@ -337,3 +341,29 @@
 .student-board .work .done,.student-board .ack.done{cursor:pointer}
 .student-board .descr audio{width:100%}
 .student-board .work .descr .original{display:-webkit-box;white-space:pre-wrap;text-align:left}
+
+/* 没有可见通知时，单词入口横排，学科作业用满整行。 */
+@media(min-width:701px){
+.student-board .no-notices{grid-template-columns:minmax(0,1fr);gap:16px}
+.student-board .no-notices .aside{display:contents}
+.student-board .no-notices .words{grid-row:1;display:flex;align-items:stretch}
+.student-board .no-notices .daily{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;padding:15px 24px 15px 110px;min-height:96px}
+.student-board .no-notices .deck{display:block;width:78px;left:17px;top:50%;transform:translateY(-50%)}
+.student-board .no-notices .daily p{margin:0;line-height:1.5;text-wrap:pretty}
+.student-board .no-notices .streak{display:inline-block;max-width:none;white-space:nowrap;color:#ffe59b;font-weight:550}
+.student-board .no-notices .streak:before{display:inline}
+.student-board .no-notices .start{grid-area:1/2/3/3;justify-self:end}
+.student-board .no-notices .free{width:auto;min-width:29%;height:auto;min-height:60px;border:0;border-left:1px solid #476692;padding-inline:24px;font-size:19px}
+.student-board .no-notices .free:only-child{flex:1;border:0;font-size:17px}
+.student-board .no-notices .free small{display:block;font-size:15px}
+.student-board .no-notices .descr:has(>.source-file){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px}
+.student-board .no-notices .descr>*{grid-column:1}
+.student-board .no-notices .source-file{grid-area:1/2/3/3;align-self:center;padding-inline:8px}
+}
+@media(min-width:701px) and (max-width:980px){
+.student-board .no-notices .daily{padding:13px 16px;min-height:88px}
+.student-board .no-notices .deck{display:none}
+.student-board .no-notices .daily h2{font-size:20px}
+.student-board .no-notices .free{font-size:17px;padding-inline:16px}
+.student-board .no-notices .free small{display:none}
+}

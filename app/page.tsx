@@ -366,6 +366,7 @@ export default function ChildDashboard() {
   const done = work.filter(r=>r.is_completed).length + Number(vocabDone)
   const pending = notices.filter(n=>!n.is_completed).length
   const visible = row => !onlyTodo || !row.is_completed
+  const visibleNotices = notices.filter(visible)
   const streak = vocabStreaks?.[selectedDate]
 
   function filesOf(row) {
@@ -468,7 +469,7 @@ export default function ChildDashboard() {
         <button className="round" aria-label="刷新" onClick={()=>{fetchHW();fetchPoints();fetchVocabStats()}} disabled={isRefreshing}>{icon('refresh',22)}</button>
       </header>
       {fetchError && <p className="allclear" role="alert">作业加载失败，请刷新重试</p>}
-      <main>
+      <main className={visibleNotices.length ? undefined : 'no-notices'}>
         <div className="stack subjects">
           {!work.length && !fetchError && <section className="card allclear">{isRefreshing?'正在加载…':isTodaySelected?'今日暂无作业记录':'当日暂无作业记录'}</section>}
           {groups.map(({subject,tasks,references})=><section className="card topic" key={subject}>
@@ -491,8 +492,8 @@ export default function ChildDashboard() {
               {isTodaySelected && <a className="start" href="/words">{vocabDone?'再练一组':'开始学习'}{icon('chev',18)}</a>}</div>}
             <a className="free" href="/wordbook">{icon('read',22)}必考单词本<small>自由学习</small>{icon('chev',18)}</a>
           </section>
-          {!!notices.length && <section className="card notices"><div className="head">{art('horn')}<h2>老师通知</h2><span className="count">{pending?pending+' 条待确认':'全部已确认'}</span></div>
-            <div className="notegrid">{notices.filter(visible).map((r,i)=>{
+          {!!visibleNotices.length && <section className="card notices"><div className="head">{art('horn')}<h2>老师通知</h2><span className="count">{pending?pending+' 条待确认':'全部已确认'}</span></div>
+            <div className="notegrid">{visibleNotices.map((r,i)=>{
               const parent=r.submit_type==='relay'
               return <article key={r.id} className="note">
                 <div className={'tag '+['','blue','lilac'][i%3]}>{icon('timer',16)}{r.task_meta?.when||r.subject}</div>
@@ -501,7 +502,7 @@ export default function ChildDashboard() {
                 <button disabled={!!saving} onClick={()=>confirmItem(r)} className={'ack'+(r.is_completed?' done':'')}>
                   {icon(r.is_completed?'checkin':parent?'speaker':'check')}{r.is_completed?(parent?'已转告家长':'已知晓'):(parent?'我已转告':'我知道了')}</button>
               </article>
-            })}{onlyTodo && !pending && <p className="allclear">通知都看过了</p>}</div>
+            })}</div>
           </section>}
         </aside>
       </main>
