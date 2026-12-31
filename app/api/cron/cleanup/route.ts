@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { clearExpiredParts } from '../../../../lib/homework-upload.mjs'
 import { createClient } from '@supabase/supabase-js'
 
 export const runtime = 'nodejs'
@@ -55,6 +56,8 @@ export async function GET(request: Request) {
   }
 
   try {
+    await clearExpiredParts(supabase.storage.from('homework-upload-parts'))
+      .catch(() => console.warn('[cleanup] temporary part cleanup unavailable'))
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400_000).toISOString()
 
     // 1. 查出所有 cutoff 之前的作业记录
